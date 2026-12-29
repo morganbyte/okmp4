@@ -9,7 +9,7 @@ Usage: okmp4 [OPTIONS] --src <URL>
 
 Options:
   -s, --src <URL>
-          Link to the video, in single quotes
+          Link to the video or to the page that shows it, in single quotes
 
           Without quotes, the shell gives "&" and "?" a meaning of their own and cuts or rejects the link.
 
@@ -21,7 +21,7 @@ Options:
   -b, --best
           Take the best quality without asking
 
-          Normally okmp4 shows a menu when a video comes in several qualities. It never asks when it runs from a script.
+          Normally okmp4 shows a menu when a page has several videos, or a video has several qualities. It never asks when it runs from a script.
 
   -m, --max <RESOLUTION>
           Highest resolution to download, such as 1080p or 4k, without asking

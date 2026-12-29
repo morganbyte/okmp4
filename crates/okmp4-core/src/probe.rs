@@ -14,6 +14,7 @@ use crate::stream::Protocol;
 pub(crate) enum Link {
     File(Remote),
     Stream { url: Url, protocol: Protocol },
+    Page { url: Url },
 }
 
 #[derive(Debug, Clone)]
@@ -81,12 +82,7 @@ pub(crate) async fn probe(client: &Client, url: &Url) -> Result<Link, Failure> {
             let protocol = Protocol::Dash;
             return Ok(Link::Stream { url, protocol });
         }
-        Kind::Html => {
-            return Err(Error::Unsupported(
-                "this link is a web page, not a video file; okmp4 needs a direct link for now",
-            )
-            .into());
-        }
+        Kind::Html => return Ok(Link::Page { url }),
         Kind::Unknown => {
             return Err(Error::Unsupported("this link is not a video").into());
         }

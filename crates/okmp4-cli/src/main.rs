@@ -20,7 +20,7 @@ use std::time::Instant;
 
 use clap::Parser;
 use indicatif::HumanBytes;
-use okmp4_core::{Error, Options, Preferences, download};
+use okmp4_core::{Error, Listing, Options, Preferences, VideoLink, download, list as look_up};
 use tokio_util::sync::CancellationToken;
 
 use crate::args::Args;
@@ -56,8 +56,19 @@ async fn main() -> ExitCode {
         auto_install: !args.no_auto_install,
         ..Options::default()
     };
+    let mut link: VideoLink = match args.src.parse() {
+        Ok(link) => link,
+        Err(error) => return fail(&error),
+    };
+
     if args.list {
-        let result = okmp4_core::list(&args.src, &options, &cancel, |event| ui.handle(event)).await;
+        let mut result = look_up(&link, &options, &cancel, |event| ui.handle(event)).await;
+        // The formats of the only video say more than its name.
+        if let Ok(Listing::Page(videos)) = &result
+            && let [video] = videos.as_slice()
+        {
+            result = look_up(&video.link, &options, &cancel, |event| ui.handle(event)).await;
+        }
         return match result {
             Ok(listing) => {
                 let _ = write!(std::io::stdout(), "{}", list::render(&listing));
@@ -66,23 +77,34 @@ async fn main() -> ExitCode {
             Err(error) => fail(&error),
         };
     }
-    let decided = args.best || args.compat || args.max.is_some();
-    if !decided && !args.quiet && menu::is_possible() {
-        // One request more than strictly needed, but manifests are small.
-        let result = okmp4_core::list(&args.src, &options, &cancel, |event| ui.handle(event)).await;
-        let choices = match result {
-            Ok(listing) => menu::choices(&listing),
+
+    if !args.best && !args.quiet && menu::is_possible() {
+        // This takes a few requests more, but small ones.
+        let mut listing = match look_up(&link, &options, &cancel, |event| ui.handle(event)).await {
+            Ok(listing) => listing,
             Err(error) => return fail(&error),
         };
-        if !choices.is_empty() {
+        if let Listing::Page(videos) = listing {
+            match tokio::task::block_in_place(|| menu::ask_video(&videos)) {
+                Some(video) => link = video.link.clone(),
+                None => return fail(&Error::Cancelled),
+            }
+            listing = match look_up(&link, &options, &cancel, |event| ui.handle(event)).await {
+                Ok(listing) => listing,
+                Err(error) => return fail(&error),
+            };
+        }
+        let choices = menu::choices(&listing);
+        if !choices.is_empty() && !args.compat && args.max.is_none() {
             match tokio::task::block_in_place(|| menu::ask(&choices)) {
                 Some(preferences) => options.preferences = preferences,
                 None => return fail(&Error::Cancelled),
             }
         }
     }
+
     let started = Instant::now();
-    let result = download(&args.src, &options, &cancel, |event| ui.handle(event)).await;
+    let result = download(&link, &options, &cancel, |event| ui.handle(event)).await;
     ui.finish();
     match result {
         Ok(done) => {
@@ -121,7 +143,7 @@ fn hint(error: &Error) -> Option<&'static str> {
     Some(match error {
         Error::InvalidUrl(_) => "Links look like https://example.com/video.mp4",
         Error::Status { status: 401 | 403 } => {
-            "The link may have expired, or need you to be logged in. Try copying it again."
+            "The site may block automatic visits or need you to log in, or the link may have expired."
         }
         Error::Status { status: 404 | 410 } => "The video is no longer there. Check the link.",
         Error::Status { .. } | Error::Network(_) => "Run the same command to try again.",

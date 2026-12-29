@@ -53,7 +53,16 @@ async fn run(url: &str, options: &Options) -> Run {
 async fn run_until(url: &str, options: &Options, stop_at: u64) -> Run {
     let cancel = CancellationToken::new();
     let events = Mutex::new(Vec::new());
-    let result = download(url, options, &cancel, |e| {
+    let link = match url.parse() {
+        Ok(link) => link,
+        Err(e) => {
+            return Run {
+                result: Err(e),
+                events: Vec::new(),
+            };
+        }
+    };
+    let result = download(&link, options, &cancel, |e| {
         if matches!(e, Event::Progress { downloaded, .. } if downloaded >= stop_at) {
             cancel.cancel();
         }
@@ -304,7 +313,7 @@ async fn keeps_an_unfinished_download_from_another_link() {
 async fn rejects_what_is_not_a_video() {
     let dir = tempfile::tempdir().unwrap();
     for (body, kind) in [
-        ("<!doctype html><html>", "text/html"),
+        ("<!doctype html><html><p>Hi</p>", "text/html"),
         ("PK\x03\x04", "application/zip"),
     ] {
         let mut b = Behavior::new(body.into());

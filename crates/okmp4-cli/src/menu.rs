@@ -5,7 +5,8 @@ use std::io::{IsTerminal, stderr, stdin};
 
 use dialoguer::Select;
 use dialoguer::theme::SimpleTheme;
-use okmp4_core::{FormatKind, Listing, Preferences, StreamFormat};
+use indicatif::HumanBytes;
+use okmp4_core::{FormatKind, Listing, PageVideo, Preferences, StreamFormat};
 
 #[derive(Debug, PartialEq)]
 pub(crate) struct Choice {
@@ -89,18 +90,52 @@ fn name(quality: u32) -> String {
     format!("{quality}p {alias}")
 }
 
-/// Returns `None` if the user gives up.
+/// Asks for a quality. Returns `None` if the user gives up.
 pub(crate) fn ask(choices: &[Choice]) -> Option<Preferences> {
     let labels: Vec<&str> = choices.iter().map(|c| c.label.as_str()).collect();
-    let index = Select::with_theme(&SimpleTheme)
-        .with_prompt("What do you want to download? (arrows and Enter, Esc to cancel)")
-        .items(&labels)
-        .default(0)
+    let index = select("What do you want to download?", &labels, 0)?;
+    Some(choices[index].preferences)
+}
+
+/// Asks for one of the videos of a page, unless there is only one.
+pub(crate) fn ask_video(videos: &[PageVideo]) -> Option<&PageVideo> {
+    if let [only] = videos {
+        return Some(only);
+    }
+    let labels: Vec<String> = videos.iter().map(video_label).collect();
+    let selected = videos.iter().position(|v| v.selected).unwrap_or(0);
+    let prompt = format!("This page has {} videos. Which one?", videos.len());
+    Some(&videos[select(&prompt, &labels, selected)?])
+}
+
+pub(crate) fn video_label(video: &PageVideo) -> String {
+    let detail = match video.size {
+        _ if video.stream => "stream".to_owned(),
+        Some(size) => HumanBytes(size).to_string(),
+        None => "unknown size".to_owned(),
+    };
+    // Long titles would wrap and break the menu.
+    let name: String = match video.label.chars().count() {
+        0..=70 => video.label.clone(),
+        n => {
+            let start: String = video.label.chars().take(38).collect();
+            let end: String = video.label.chars().skip(n - 29).collect();
+            format!("{start}...{end}")
+        }
+    };
+    let name: String = name.chars().filter(|c| !c.is_control()).collect();
+    format!("{name} ({detail})")
+}
+
+fn select<T: std::fmt::Display>(prompt: &str, labels: &[T], default: usize) -> Option<usize> {
+    Select::with_theme(&SimpleTheme)
+        .with_prompt(format!("{prompt} (arrows and Enter, Esc to cancel)"))
+        .items(labels)
+        .default(default)
         .max_length(12)
         .report(false)
         .interact_opt()
-        .ok()??;
-    Some(choices[index].preferences)
+        .ok()?
 }
 
 #[cfg(test)]

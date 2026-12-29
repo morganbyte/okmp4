@@ -7,7 +7,9 @@ Describes what is implemented today. For the goals of 1.0, see the [blueprint](B
 ```text
              +- file ---> engine ---------------------------+
 URL -> probe-+                                              +-> rename -> <name>
-             +- stream -> hls/dash -> format -> segments -> mux
+         ^   +- stream -> hls/dash -> format -> segments -> mux
+         |   |
+         +---+- page -> search
 ```
 
 | Crate | Responsibility |
@@ -19,6 +21,8 @@ URL -> probe-+                                              +-> rename -> <name>
 |---|---|
 | `job` | Entry points, options, and the path each link takes |
 | `probe`, `sniff` | First request: what the link is, recognized by its first bytes |
+| `page`, `search` | Read a web page, and check which of its links are videos |
+| `link` | An address, plus the site and cookies that led to it |
 | `name` | Turns remote names into safe local ones |
 | `engine`, `plan` | Downloads one file, sharing its bytes among connections |
 | `hls`, `dash` | Turn manifests into a common list of formats |
@@ -33,7 +37,24 @@ URL -> probe-+                                              +-> rename -> <name>
 
 The probe asks for the first 4 KiB with a `Range` header. One request answers everything: a `206` response proves that ranges work and gives the total size, and the bytes identify the format.
 
-Content wins over `Content-Type`, because servers often mislabel videos. HLS and DASH manifests continue as streams, and web pages are rejected with a specific message.
+Content wins over `Content-Type`, because servers often mislabel videos. HLS and DASH manifests continue as streams, and web pages are searched for videos.
+
+## Web pages
+
+`page` reads the HTML and collects links in this order, from most to least reliable:
+
+1. `VideoObject` in schema.org data.
+2. `<video>` and `<source>` elements. Those of one `<video>` count as versions of the same video.
+3. `og:video` and `twitter:player:stream` metadata.
+4. Any address with a video extension in the whole text, including scripts. Manifests go before files, because they offer every quality.
+
+`search` then probes up to 40 of them, 6 at a time, and keeps the ones that are really videos. If none is, it repeats the process with the frames of the page, up to two levels deep.
+
+A page with several videos opens a menu. Without a menu, the best version of the first video is taken: a stream if there is one, or else the largest file. The page title names the file.
+
+Servers often deliver videos only to visitors of their site, so requests carry the origin of the page as `Referer`, and any cookies it set. Cookies stay in memory. okmp4 identifies itself with its own name, and does not try to get around sites that block automatic visits.
+
+Scripts do not run. See [decision 0008](adr/0008-read-pages-without-a-browser.md).
 
 ## Files: downloading in parallel
 

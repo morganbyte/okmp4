@@ -149,7 +149,7 @@ impl<F: Fn(Event)> Job<'_, F> {
         files: &Files,
         part: File,
     ) -> Result<u64, Failure> {
-        let mut state = State::new(&self.source, remote, total);
+        let mut state = State::new(&self.link.url, remote, total);
         self.prepare(&mut state, total, files, &part)?;
         let plan = Plan::resume(total, &state.missing);
         (self.on_event)(Event::Started {

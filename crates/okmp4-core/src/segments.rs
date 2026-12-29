@@ -151,7 +151,7 @@ impl<F: Fn(Event)> Job<'_, F> {
         let items = items(chosen);
         let mut state = State {
             version: VERSION,
-            url: public_url(&self.source),
+            url: public_url(&self.link.url),
             fingerprint: fingerprint(&items),
             done: 0,
             sizes: vec![0; chosen.len()],

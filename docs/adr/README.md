@@ -11,5 +11,6 @@ Short notes about choices that had real alternatives. Records are not rewritten:
 | [0005](0005-documentation-system.md) | How documentation stays current |
 | [0006](0006-pinned-ffmpeg.md) | Install a fixed version of ffmpeg |
 | [0007](0007-ordered-segments.md) | Append stream segments in order |
+| [0008](0008-read-pages-without-a-browser.md) | Read pages without a browser |
 
 Format: context, decision, consequences. Name files `NNNN-short-title.md`.

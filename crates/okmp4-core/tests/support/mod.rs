@@ -15,6 +15,8 @@ pub struct Behavior {
     pub body: Arc<Vec<u8>>,
     /// Serve the files of this directory instead of `body`.
     pub directory: Option<PathBuf>,
+    /// Answer 403 to requests for videos that do not come from a page.
+    pub needs_referer: bool,
     pub ranges: bool,
     pub etag: Option<String>,
     pub content_type: &'static str,
@@ -39,6 +41,7 @@ impl Behavior {
         Self {
             body: Arc::new(body),
             directory: None,
+            needs_referer: false,
             ranges: true,
             etag: Some("\"v1\"".into()),
             content_type: "video/mp4",
@@ -148,6 +151,12 @@ async fn serve(
                 socket.write_all(reply.as_bytes()).await?;
                 continue;
             };
+            let is_page = body.starts_with(b"<!doctype html>");
+            if b.needs_referer && !is_page && header("referer").is_none() {
+                let reply = "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n";
+                socket.write_all(reply.as_bytes()).await?;
+                continue;
+            }
             b.body = Arc::new(body);
         }
         let total = b.body.len();

@@ -17,6 +17,8 @@ Keep the single quotes: without them, the shell misreads links that contain `&` 
 - **Direct links** to video files: MP4, MOV, WebM, MKV, AVI, FLV, WMV, MPEG, TS and others. The file is saved exactly as it is.
 - **HLS and DASH streams**, from the link to their `.m3u8` or `.mpd` manifest. okmp4 takes the best quality and joins picture and sound without re-encoding. The result is an MP4, or an MKV when the codecs do not belong in MP4.
 
+- **Web pages** that show a video. okmp4 reads the page, and the players embedded in it, and checks which links work. If there are several videos, it asks which one.
+
 When a stream comes in several qualities, okmp4 asks which one you want:
 
 ```text
@@ -32,7 +34,11 @@ To skip the question, use `--best`, `--max 1080p` or `--compat`. Scripts are nev
 
 Streams need [ffmpeg](https://ffmpeg.org). If you do not have it, okmp4 downloads a copy for itself, verifies it and keeps it in `~/.local/share/okmp4`. Use `--no-auto-install` to prevent it.
 
-Links to web pages, such as YouTube, do not work yet. They are the next step, and will rely on [yt-dlp](https://github.com/yt-dlp/yt-dlp). Live streams and DRM-protected content are out of scope.
+Some pages do not work:
+
+- YouTube, social networks and similar sites. They will come later, with the help of [yt-dlp](https://github.com/yt-dlp/yt-dlp).
+- Pages that only reveal the video by running scripts, that require logging in, or that block automatic visits.
+- Live streams and content protected with DRM, which are out of scope.
 
 This is early software: expect changes.
 

@@ -97,7 +97,11 @@ fn options(out: &TempDir) -> Options {
 async fn run(url: &str, options: &Options, stop_at: u64) -> (Result<Outcome, Error>, Vec<Event>) {
     let cancel = CancellationToken::new();
     let events = Mutex::new(Vec::new());
-    let result = download(url, options, &cancel, |e| {
+    let link = match url.parse() {
+        Ok(link) => link,
+        Err(e) => return (Err(e), Vec::new()),
+    };
+    let result = download(&link, options, &cancel, |e| {
         if matches!(e, Event::Progress { downloaded, .. } if downloaded >= stop_at) {
             cancel.cancel();
         }
@@ -250,7 +254,7 @@ async fn dash_with_several_qualities() {
     );
     assert_eq!(hash(&small.path, "0:a:0"), hash(&done.path, "0:a:0"));
 
-    let listing = list(&url, &o, &CancellationToken::new(), |_| {}).await;
+    let listing = list(&url.parse().unwrap(), &o, &CancellationToken::new(), |_| {}).await;
     let Ok(Listing::Stream(formats)) = listing else {
         panic!("{listing:?}")
     };

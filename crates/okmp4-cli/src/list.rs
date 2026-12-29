@@ -11,6 +11,14 @@ pub(crate) fn render(listing: &Listing) -> String {
             let size = size.map_or("unknown size".into(), |s| HumanBytes(s).to_string());
             return format!("{name} ({size}), single format\n");
         }
+        Listing::Page(videos) => {
+            let mut out = String::new();
+            for video in videos {
+                let mark = if video.selected { "*" } else { " " };
+                let _ = writeln!(out, "{mark} {}", crate::menu::video_label(video));
+            }
+            return out + "\n* would be downloaded with --best\n";
+        }
         Listing::Stream(formats) => formats,
         _ => return String::new(),
     };

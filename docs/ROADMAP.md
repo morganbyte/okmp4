@@ -26,7 +26,7 @@ Cada hito termina en algo usable y no se pasa al siguiente sin cumplir su criter
 ## v0.3: sitios
 
 - [ ] Integración con yt-dlp y Deno
-- [ ] Páginas genéricas
+- [x] Páginas genéricas
 - [ ] Delegación a yt-dlp cuando falle la descarga propia
 - [ ] Actualización y reintento ante fallos de extracción
 - [ ] `--audio` y `--cookies-from-browser`

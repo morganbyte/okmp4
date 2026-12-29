@@ -10,7 +10,7 @@ use clap::Parser;
 #[derive(Debug, Parser)]
 #[command(name = "okmp4", version, about, after_long_help = AFTER_HELP)]
 pub(crate) struct Args {
-    /// Link to the video, in single quotes
+    /// Link to the video or to the page that shows it, in single quotes
     ///
     /// Without quotes, the shell gives "&" and "?" a meaning of their own and
     /// cuts or rejects the link.
@@ -26,8 +26,8 @@ pub(crate) struct Args {
 
     /// Take the best quality without asking
     ///
-    /// Normally okmp4 shows a menu when a video comes in several qualities. It
-    /// never asks when it runs from a script.
+    /// Normally okmp4 shows a menu when a page has several videos, or a video
+    /// has several qualities. It never asks when it runs from a script.
     #[arg(short, long, conflicts_with_all = ["max", "compat"])]
     pub best: bool,
 

@@ -10,8 +10,10 @@
 //! - **A stream** is described by `hls` or `dash` as a list of formats.
 //!   `format` chooses, `segments` downloads the pieces, and `mux` joins them
 //!   with ffmpeg, which `deps` finds or installs.
+//! - **A web page** is read by `page`, and `search` checks which of the links it
+//!   found are videos. The chosen one follows one of the paths above.
 //!
-//! In both, `pacer` decides how many connections to use and when to retry.
+//! In all of them, `pacer` decides how many connections to use and when to retry.
 
 mod dash;
 mod deps;
@@ -22,12 +24,15 @@ mod failure;
 mod format;
 mod hls;
 mod job;
+mod link;
 mod listing;
 mod mux;
 mod name;
 mod pacer;
+mod page;
 mod plan;
 mod probe;
+mod search;
 mod segments;
 mod sniff;
 mod state;
@@ -38,4 +43,5 @@ pub use error::Error;
 pub use event::{Event, Notice};
 pub use format::{FormatKind, Preferences};
 pub use job::{Options, Outcome, download, list};
-pub use listing::{Listing, StreamFormat};
+pub use link::VideoLink;
+pub use listing::{Listing, PageVideo, StreamFormat};

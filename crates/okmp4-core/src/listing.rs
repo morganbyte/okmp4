@@ -1,7 +1,7 @@
-use crate::FormatKind;
+use crate::{FormatKind, VideoLink};
 
 /// What a link offers.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 #[non_exhaustive]
 pub enum Listing {
     /// A single file, with nothing to choose.
@@ -13,6 +13,25 @@ pub enum Listing {
     },
     /// A stream with one or more formats.
     Stream(Vec<StreamFormat>),
+    /// A web page with one or more videos. Never empty.
+    Page(Vec<PageVideo>),
+}
+
+/// A video found in a web page.
+#[derive(Debug, Clone)]
+pub struct PageVideo {
+    /// Pass it to [`download`](crate::download) or [`list`](crate::list).
+    pub link: VideoLink,
+    /// Suggested file name. Without extension for streams.
+    pub name: String,
+    /// Short text that tells it apart from the others in the page.
+    pub label: String,
+    /// Size in bytes, when known.
+    pub size: Option<u64>,
+    /// Whether it is a stream, which may have several qualities.
+    pub stream: bool,
+    /// Would be downloaded if the page itself was given to `download`.
+    pub selected: bool,
 }
 
 /// One version of a stream.

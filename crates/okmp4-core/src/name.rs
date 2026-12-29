@@ -30,6 +30,12 @@ pub(crate) fn file_name(disposition: Option<&str>, url: &Url, extension: &str) -
     format!("{}.{ext}", truncate(stem))
 }
 
+fn is_video_extension(extension: &str) -> bool {
+    let extension = extension.to_ascii_lowercase();
+    let manifest = ["m3u8", "mpd", "ism"].contains(&extension.as_str());
+    manifest || EXTENSIONS.contains(&extension.as_str())
+}
+
 /// Name for a stream, without extension. Manifests tend to be called "master"
 /// or "index", so the folder usually says more.
 pub(crate) fn stream_name(url: &Url) -> String {
@@ -49,19 +55,30 @@ pub(crate) fn stream_name(url: &Url) -> String {
     let segments: Vec<_> = url.path_segments().into_iter().flatten().collect();
     for segment in segments.into_iter().rev() {
         let decoded = percent_decode_str(segment).decode_utf8_lossy();
-        let stem = ["m3u8", "mpd", "ism", "mp4"]
-            .iter()
-            .fold(&*decoded, |name, ext| {
-                name.strip_suffix(ext)
-                    .and_then(|n| n.strip_suffix('.'))
-                    .unwrap_or(name)
-            });
+        let stem = match decoded.rsplit_once('.') {
+            Some((stem, ext)) if is_video_extension(ext) => stem,
+            _ => &decoded,
+        };
         let name = sanitize(stem);
         if !name.is_empty() && !GENERIC.contains(&name.to_ascii_lowercase().as_str()) {
             return truncate(&name).to_owned();
         }
     }
     "video".into()
+}
+
+/// Uses the title of a page as the name of a file, keeping its extension.
+pub(crate) fn titled(title: &str, file_name: &str) -> String {
+    let title = title_stem(title);
+    match file_name.rsplit_once('.') {
+        Some((_, extension)) if !title.is_empty() => format!("{title}.{extension}"),
+        _ => file_name.to_owned(),
+    }
+}
+
+/// A title made safe to be a file name. May be empty.
+pub(crate) fn title_stem(title: &str) -> String {
+    truncate(&sanitize(title)).trim_end().to_owned()
 }
 
 fn truncate(name: &str) -> &str {
@@ -184,6 +201,13 @@ mod tests {
         assert_eq!(name("https://x.io/bbb.mpd"), "bbb");
         assert_eq!(name("https://x.io/clip.ism/Manifest.mpd"), "clip");
         assert_eq!(name("https://x.io/index.m3u8"), "video");
+    }
+
+    #[test]
+    fn titles_become_safe_names() {
+        assert_eq!(titled("AC/DC: live...", "x.webm"), "AC_DC: live....webm");
+        assert_eq!(titled("../..", "x.mp4"), "_...mp4");
+        assert_eq!(titled(" \u{1b} ", "x.mp4"), "x.mp4");
     }
 
     #[test]

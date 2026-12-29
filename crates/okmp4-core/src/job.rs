@@ -9,8 +9,10 @@ use tokio_util::sync::CancellationToken;
 
 use crate::failure::{Backoff, Failure};
 use crate::format::{Format, Preferences, select};
-use crate::name::stream_name;
+use crate::link::VideoLink;
+use crate::name::{stream_name, title_stem};
 use crate::probe::{Link, Remote, probe};
+use crate::search::name_for;
 use crate::state::Files;
 use crate::{Error, Event, Listing, Notice, StreamFormat};
 
@@ -63,7 +65,8 @@ pub struct Outcome {
     pub size: u64,
 }
 
-/// Downloads the video at `url`: a file, or an HLS or DASH stream.
+/// Downloads the video at `link`: a file, an HLS or DASH stream, or a web page
+/// that shows one of them. If a page has several videos, takes the first one.
 ///
 /// Dropping the future leaves the last saved state behind, up to a few seconds
 /// old. Cancelling through `cancel` saves the exact progress first.
@@ -73,12 +76,12 @@ pub struct Outcome {
 /// See [`Error`]. After [`Error::Network`] or [`Error::Cancelled`], calling
 /// again with the same arguments resumes the download if the server allows it.
 pub async fn download(
-    url: &str,
+    link: &VideoLink,
     options: &Options,
     cancel: &CancellationToken,
     on_event: impl Fn(Event),
 ) -> Result<Outcome, Error> {
-    let job = Job::new(url, options, cancel, &on_event)?;
+    let job = Job::new(link, options, cancel, &on_event)?;
     job.run().await.map_err(Failure::into_error)
 }
 
@@ -88,16 +91,16 @@ pub async fn download(
 ///
 /// See [`Error`].
 pub async fn list(
-    url: &str,
+    link: &VideoLink,
     options: &Options,
     cancel: &CancellationToken,
     on_event: impl Fn(Event),
 ) -> Result<Listing, Error> {
-    let job = Job::new(url, options, cancel, &on_event)?;
+    let job = Job::new(link, options, cancel, &on_event)?;
     job.list().await.map_err(Failure::into_error)
 }
 
-fn client(options: &Options) -> Result<Client, Error> {
+fn client(options: &Options, link: &VideoLink) -> Result<Client, Error> {
     let mut headers = HeaderMap::new();
     headers.insert(header::ACCEPT, HeaderValue::from_static("*/*"));
     // Byte ranges and sizes only make sense on the untransformed file.
@@ -105,7 +108,14 @@ fn client(options: &Options) -> Result<Client, Error> {
         header::ACCEPT_ENCODING,
         HeaderValue::from_static("identity"),
     );
+    // Many servers only deliver a video to visitors of their own site.
+    if let Some(referer) = &link.referer
+        && let Ok(value) = referer.as_str().parse()
+    {
+        headers.insert(header::REFERER, value);
+    }
     Ok(Client::builder()
+        .cookie_provider(link.cookies.clone())
         .user_agent(concat!("okmp4/", env!("CARGO_PKG_VERSION")))
         .default_headers(headers)
         // HTTP/2 would put every segment on one TCP connection, which defeats
@@ -118,7 +128,7 @@ fn client(options: &Options) -> Result<Client, Error> {
 
 pub(crate) struct Job<'a, F> {
     pub client: Client,
-    pub source: Url,
+    pub link: VideoLink,
     pub options: &'a Options,
     pub cancel: &'a CancellationToken,
     pub on_event: &'a F,
@@ -126,36 +136,55 @@ pub(crate) struct Job<'a, F> {
 
 impl<'a, F: Fn(Event)> Job<'a, F> {
     fn new(
-        url: &str,
+        link: &VideoLink,
         options: &'a Options,
         cancel: &'a CancellationToken,
         on_event: &'a F,
     ) -> Result<Self, Error> {
-        let source = Url::parse(url.trim()).map_err(|e| Error::InvalidUrl(e.to_string()))?;
-        if !matches!(source.scheme(), "http" | "https") {
-            let scheme = source.scheme();
-            return Err(Error::InvalidUrl(format!(
-                "unsupported scheme \"{scheme}\""
-            )));
-        }
         Ok(Self {
-            client: client(options)?,
-            source,
+            client: client(options, link)?,
+            link: link.clone(),
             options,
             cancel,
             on_event,
         })
     }
 
+    /// The same job for something found on the way.
+    pub fn for_link(&self, link: &VideoLink) -> Result<Self, Error> {
+        Self::new(link, self.options, self.cancel, self.on_event)
+    }
+
     async fn run(&self) -> Result<Outcome, Failure> {
+        let first = self.find().await?;
+        let Link::Page { url } = first else {
+            return self.media(first).await;
+        };
+        let videos = self.search(&url).await?;
+        let chosen = videos.iter().find(|v| v.selected);
+        let job = self.for_link(&chosen.expect("one is always selected").link)?;
+        job.media(job.find().await?).await
+    }
+
+    async fn media(&self, first: Link) -> Result<Outcome, Failure> {
+        let mut first = Some(first);
         // A changed file restarts the download. If range requests keep failing
         // the check, the last attempt does without them.
         for ranges in [true, true, false] {
-            let result = match self.link().await? {
+            let found = match first.take() {
+                Some(link) => link,
+                None => self.find().await?,
+            };
+            let result = match found {
                 Link::File(remote) => self.file(remote, ranges).await,
                 Link::Stream { url, protocol } => {
-                    let name = stream_name(&self.source);
+                    let title = self.link.name.as_deref().map(title_stem);
+                    let title = title.filter(|t| !t.is_empty());
+                    let name = title.unwrap_or_else(|| stream_name(&self.link.url));
                     self.stream(&url, protocol, &name).await
+                }
+                Link::Page { .. } => {
+                    Err(Error::Unsupported("the link stopped pointing to a video").into())
                 }
             };
             match result {
@@ -167,11 +196,12 @@ impl<'a, F: Fn(Event)> Job<'a, F> {
     }
 
     async fn list(&self) -> Result<Listing, Failure> {
-        let (url, protocol) = match self.link().await? {
+        let (url, protocol) = match self.find().await? {
             Link::Stream { url, protocol } => (url, protocol),
+            Link::Page { url } => return Ok(Listing::Page(self.search(&url).await?)),
             Link::File(remote) => {
                 return Ok(Listing::File {
-                    name: remote.name,
+                    name: name_for(&self.link, &remote.name),
                     size: remote.total,
                 });
             }
@@ -194,14 +224,14 @@ impl<'a, F: Fn(Event)> Job<'a, F> {
         Ok(Listing::Stream(formats.collect()))
     }
 
-    async fn link(&self) -> Result<Link, Failure> {
-        self.retry(async || probe(&self.client, &self.source).await)
+    async fn find(&self) -> Result<Link, Failure> {
+        self.retry(async || probe(&self.client, &self.link.url).await)
             .await
     }
 
     async fn file(&self, mut remote: Remote, ranges: bool) -> Result<Outcome, Failure> {
         remote.ranges &= ranges;
-        let files = Files::new(self.target(&remote.name)?);
+        let files = Files::new(self.target(&name_for(&self.link, &remote.name))?);
         files.check_target(self.options.force)?;
         let part = files.open_part()?;
         let size = match remote.total {
