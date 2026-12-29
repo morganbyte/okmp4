@@ -1,0 +1,13 @@
+# Decision records
+
+Short notes about choices that had real alternatives. Records are not rewritten: a new one replaces the old one and links to it.
+
+| Number | Decision |
+|---|---|
+| [0001](0001-yt-dlp-for-sites.md) | Rely on yt-dlp for specific sites |
+| [0002](0002-cli-with-static-website.md) | A CLI, with a website only for documentation |
+| [0003](0003-http1-for-parallel-segments.md) | HTTP/1.1 for parallel segments |
+| [0004](0004-split-segments-on-demand.md) | Split segments on demand |
+| [0005](0005-documentation-system.md) | How documentation stays current |
+
+Format: context, decision, consequences. Name files `NNNN-short-title.md`.

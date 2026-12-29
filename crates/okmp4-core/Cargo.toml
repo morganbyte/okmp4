@@ -1,0 +1,25 @@
+[package]
+name = "okmp4-core"
+description = "Download engine behind okmp4: parallel, resumable video downloads"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+httpdate = "1.0.4"
+percent-encoding = "2.3.2"
+reqwest = { version = "0.13.6", default-features = false, features = ["rustls", "stream"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+thiserror = "2.0.27"
+tokio = { version = "1.55.1", features = ["rt", "time", "sync", "macros", "net"] }
+tokio-util = "0.7.20"
+
+[dev-dependencies]
+sha2 = "0.11.3"
+tempfile = "3.27.0"
+tokio = { version = "1.55.1", features = ["rt-multi-thread", "io-util"] }

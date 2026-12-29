@@ -1,0 +1,17 @@
+[package]
+name = "okmp4"
+description = "Paste a link, get the video: a fast, zero-config downloader for the terminal"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+clap = { version = "4.6.10", features = ["derive"] }
+indicatif = "0.18.6"
+okmp4-core = { version = "0.1.0", path = "../okmp4-core" }
+tokio = { version = "1.55.1", features = ["rt-multi-thread", "macros", "signal"] }
+tokio-util = "0.7.20"

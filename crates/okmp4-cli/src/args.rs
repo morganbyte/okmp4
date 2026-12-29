@@ -1,0 +1,88 @@
+//! Command-line interface definition.
+//!
+//! `docs/cli.md` is generated from this file. See the test at the end.
+
+use std::path::PathBuf;
+
+use clap::Parser;
+
+/// Paste a link, get the video.
+#[derive(Debug, Parser)]
+#[command(name = "okmp4", version, about, after_long_help = AFTER_HELP)]
+pub(crate) struct Args {
+    /// Link to the video file
+    pub url: String,
+
+    /// Where to save it: a file, or a directory
+    ///
+    /// A path is a directory if it already exists as one or ends in "/".
+    /// By default the video goes to the current directory with its own name.
+    #[arg(short, long, value_name = "PATH")]
+    pub output: Option<PathBuf>,
+
+    /// Maximum number of parallel connections
+    ///
+    /// okmp4 starts with up to 8 and only opens more while that makes the download
+    /// faster. Use 1 for servers that dislike parallel downloads.
+    #[arg(short, long, value_name = "N", default_value_t = 16,
+          value_parser = clap::value_parser!(u8).range(1..=64))]
+    pub connections: u8,
+
+    /// Overwrite the destination if it exists
+    #[arg(short, long)]
+    pub force: bool,
+
+    /// Show nothing but errors and the final path
+    #[arg(short, long)]
+    pub quiet: bool,
+}
+
+const AFTER_HELP: &str = "\
+Interrupted downloads resume by running the same command again.
+
+The path of the finished file is printed to standard output. Everything else
+goes to standard error.
+
+Exit codes:
+  0    Success
+  1    Local error: files, permissions, disk space
+  2    Wrong usage, including invalid links
+  3    Network or server error
+  4    The link is not something okmp4 can download
+  130  Interrupted with Ctrl+C";
+
+#[cfg(test)]
+mod tests {
+    use clap::CommandFactory;
+
+    use super::*;
+
+    #[test]
+    fn definition_is_valid() {
+        Args::command().debug_assert();
+    }
+
+    /// Run with `UPDATE_DOCS=1` to regenerate the file.
+    #[test]
+    fn reference_is_up_to_date() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/cli.md");
+        let help = Args::command()
+            .term_width(80)
+            .render_long_help()
+            .to_string();
+        let help: Vec<_> = help.lines().map(str::trim_end).collect();
+        let expected = format!(
+            "<!-- Generated from crates/okmp4-cli/src/args.rs. Do not edit. -->\n\n\
+             # Command reference\n\n```text\n{}\n```\n",
+            help.join("\n")
+        );
+        if std::env::var_os("UPDATE_DOCS").is_some() {
+            std::fs::write(path, &expected).unwrap();
+        }
+        let actual = std::fs::read_to_string(path).unwrap_or_default();
+        assert!(
+            actual == expected,
+            "docs/cli.md is outdated. Run: UPDATE_DOCS=1 cargo test -p okmp4"
+        );
+    }
+}
