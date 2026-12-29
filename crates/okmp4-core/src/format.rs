@@ -14,6 +14,8 @@ pub struct Preferences {
     pub max: Option<u32>,
     /// Prefer H.264 and AAC, which play anywhere, over higher quality.
     pub compat: bool,
+    /// Leave out the picture.
+    pub audio_only: bool,
 }
 
 /// What a format contains.
@@ -135,6 +137,24 @@ pub(crate) fn select(formats: &[Format], prefs: Preferences) -> Result<Vec<usize
         .copied()
         .filter(|&i| formats[i].kind != FormatKind::Audio)
         .collect();
+    if prefs.audio_only && !usable.is_empty() {
+        let audios: Vec<usize> = usable
+            .iter()
+            .copied()
+            .filter(|&i| formats[i].kind == FormatKind::Audio)
+            .collect();
+        // Without separate audio, it has to come out of a complete format.
+        let complete = || {
+            let is_complete = |i: &usize| formats[*i].kind == FormatKind::Complete;
+            let among: Vec<usize> = usable.iter().copied().filter(is_complete).collect();
+            best_video(formats, &among, prefs)
+        };
+        return match best_audio(formats, &audios, prefs).or_else(complete) {
+            Some(i) => Ok(vec![i]),
+            None if formats.iter().any(|f| f.protected) => Err(Error::Drm),
+            None => Err(Error::Unsupported("the stream has no audio")),
+        };
+    }
     if usable.is_empty() || (has_video && videos.is_empty()) {
         return Err(Error::Drm);
     }
@@ -231,7 +251,12 @@ pub(crate) mod tests {
     use FormatKind::{Audio, Complete, Video};
 
     fn pick(formats: &[Format], max: Option<u32>, compat: bool) -> Vec<usize> {
-        select(formats, Preferences { max, compat }).unwrap()
+        let prefs = Preferences {
+            max,
+            compat,
+            audio_only: false,
+        };
+        select(formats, prefs).unwrap()
     }
 
     #[test]
@@ -260,6 +285,22 @@ pub(crate) mod tests {
         f[1].codecs.push("mp4a.40.2".into());
         assert_eq!(pick(&f, None, false), [0]);
         assert_eq!(pick(&f, None, true), [1]);
+    }
+
+    #[test]
+    fn audio_only() {
+        let prefs = Preferences {
+            audio_only: true,
+            ..Preferences::default()
+        };
+        let f = [
+            format(Complete, (1920, 1080), 9000, "avc1"),
+            format(Audio, (0, 0), 128, "mp4a"),
+        ];
+        assert_eq!(select(&f, prefs).unwrap(), [1]);
+        assert_eq!(select(&f[..1], prefs).unwrap(), [0]);
+        let silent = [format(Video, (1920, 1080), 9000, "avc1")];
+        assert!(matches!(select(&silent, prefs), Err(Error::Unsupported(_))));
     }
 
     #[test]

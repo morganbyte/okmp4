@@ -11,6 +11,7 @@ macro_rules! say {
 
 mod args;
 mod list;
+mod menu;
 mod ui;
 
 use std::io::Write;
@@ -43,13 +44,14 @@ async fn main() -> ExitCode {
     });
 
     let ui = Ui::new(args.quiet);
-    let options = Options {
+    let mut options = Options {
         output: args.output,
         connections: args.connections.into(),
         force: args.force,
         preferences: Preferences {
             max: args.max,
             compat: args.compat,
+            audio_only: false,
         },
         auto_install: !args.no_auto_install,
         ..Options::default()
@@ -63,6 +65,21 @@ async fn main() -> ExitCode {
             }
             Err(error) => fail(&error),
         };
+    }
+    let decided = args.best || args.compat || args.max.is_some();
+    if !decided && !args.quiet && menu::is_possible() {
+        // One request more than strictly needed, but manifests are small.
+        let result = okmp4_core::list(&args.src, &options, &cancel, |event| ui.handle(event)).await;
+        let choices = match result {
+            Ok(listing) => menu::choices(&listing),
+            Err(error) => return fail(&error),
+        };
+        if !choices.is_empty() {
+            match tokio::task::block_in_place(|| menu::ask(&choices)) {
+                Some(preferences) => options.preferences = preferences,
+                None => return fail(&Error::Cancelled),
+            }
+        }
     }
     let started = Instant::now();
     let result = download(&args.src, &options, &cancel, |event| ui.handle(event)).await;

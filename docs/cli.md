@@ -18,13 +18,18 @@ Options:
 
           A path is a directory if it already exists as one or ends in "/". By default the video goes to the current directory with its own name.
 
-  -m, --max <RESOLUTION>
-          Highest resolution to download, such as 1080p or 4k
+  -b, --best
+          Take the best quality without asking
 
-          Applies to streams that offer several. By default okmp4 takes the best. If everything is larger, it takes the smallest.
+          Normally okmp4 shows a menu when a video comes in several qualities. It never asks when it runs from a script.
+
+  -m, --max <RESOLUTION>
+          Highest resolution to download, such as 1080p or 4k, without asking
+
+          If everything is larger, okmp4 takes the smallest.
 
       --compat
-          Prefer formats that play anywhere (H.264 and AAC) over quality
+          Prefer formats that play anywhere (H.264 and AAC), without asking
 
   -l, --list
           Show the available formats without downloading

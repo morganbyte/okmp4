@@ -17,7 +17,6 @@ pub enum Listing {
 
 /// One version of a stream.
 #[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
 pub struct StreamFormat {
     /// What it contains.
     pub kind: FormatKind,

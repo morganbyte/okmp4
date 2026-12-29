@@ -135,6 +135,12 @@ async fn hls_with_transport_segments() {
     let done = get(&server.url("/clip.m3u8"), &options(&out)).await;
     assert_eq!(names(&out), ["clip.mp4"]);
     assert_same_content(&done.path, &dir.path().join("source.mp4"));
+
+    let mut o = options(&out);
+    o.preferences.audio_only = true;
+    let audio = get(&server.url("/clip.m3u8"), &o).await;
+    assert_eq!(names(&out), ["clip.m4a", "clip.mp4"]);
+    assert_eq!(hash(&audio.path, "0:a:0"), hash(&done.path, "0:a:0"));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -234,7 +240,7 @@ async fn dash_with_several_qualities() {
     o.output = Some(out.path().join("small.mkv"));
     o.preferences = Preferences {
         max: Some(144),
-        compat: false,
+        ..Preferences::default()
     };
     let small = get(&url, &o).await;
     assert_ne!(

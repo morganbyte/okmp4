@@ -105,6 +105,10 @@ impl Ui {
             } => match (&state.bar, total) {
                 (Some(bar), _) => {
                     if let Some(total) = total {
+                        // Streams only know their size, roughly, once started.
+                        if bar.length().is_none() {
+                            bar.set_style(style(WITH_TOTAL));
+                        }
                         bar.set_length(total);
                     }
                     bar.set_position(downloaded);
@@ -151,11 +155,16 @@ fn bar(total: Option<u64>, resumed: u64) -> ProgressBar {
         Some(total) => (ProgressBar::new(total), WITH_TOTAL),
         None => (ProgressBar::new_spinner(), WITHOUT_TOTAL),
     };
-    let style = ProgressStyle::with_template(template).expect("the template is valid");
-    bar.set_style(style.progress_chars("=> "));
+    bar.set_style(style(template));
     bar.set_position(resumed);
     // Resumed bytes must not count towards the speed.
     bar.reset_eta();
     bar.enable_steady_tick(Duration::from_millis(200));
     bar
+}
+
+fn style(template: &str) -> ProgressStyle {
+    ProgressStyle::with_template(template)
+        .expect("the template is valid")
+        .progress_chars("=> ")
 }

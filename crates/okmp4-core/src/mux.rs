@@ -41,6 +41,16 @@ impl Container {
     }
 }
 
+/// How to join the tracks.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Joining {
+    pub container: Container,
+    /// Timestamps may jump.
+    pub discontinuous: bool,
+    /// Drop the picture if there is one.
+    pub audio_only: bool,
+}
+
 /// The ffmpeg input format of a track. Stating it keeps ffmpeg from guessing,
 /// so hostile data cannot choose one of its many obscure parsers.
 fn input_format(path: &Path) -> Result<&'static str, Error> {
@@ -73,12 +83,7 @@ fn input_format(path: &Path) -> Result<&'static str, Error> {
     }
 }
 
-fn arguments(
-    tracks: &[(PathBuf, &'static str)],
-    output: &Path,
-    container: Container,
-    discontinuous: bool,
-) -> Vec<OsString> {
+fn arguments(tracks: &[(PathBuf, &'static str)], output: &Path, job: Joining) -> Vec<OsString> {
     // The prefix stops names such as "a:b" from being taken as protocols.
     let file = |path: &Path| {
         let mut name = OsString::from("file:");
@@ -106,13 +111,15 @@ fn arguments(
         // timestamps keeps them in sync, as long as both count from the same
         // origin. ffmpeg cannot repair jumps in this mode.
         let same_clock = tracks[0].1 == tracks[1].1 && matches!(tracks[0].1, "mov" | "mpegts");
-        if same_clock && !discontinuous {
+        if same_clock && !job.discontinuous {
             add(&mut args, &["-copyts", "-avoid_negative_ts", "make_zero"]);
         }
+    } else if job.audio_only {
+        add(&mut args, &["-map", "0:a:0"]);
     } else {
         add(&mut args, &["-map", "0:v:0?", "-map", "0:a:0?"]);
     }
-    add(&mut args, &["-c", "copy", "-f", container.format()]);
+    add(&mut args, &["-c", "copy", "-f", job.container.format()]);
     args.push(file(output));
     args
 }
@@ -123,15 +130,14 @@ impl<F: Fn(Event)> Job<'_, F> {
         ffmpeg: &Path,
         tracks: &[PathBuf],
         output: &Path,
-        container: Container,
-        discontinuous: bool,
+        job: Joining,
     ) -> Result<(), Failure> {
         let mut inputs = Vec::new();
         for path in tracks {
             inputs.push((path.clone(), input_format(path)?));
         }
         let run = Command::new(ffmpeg)
-            .args(arguments(&inputs, output, container, discontinuous))
+            .args(arguments(&inputs, output, job))
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .kill_on_drop(true)

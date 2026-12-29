@@ -68,6 +68,10 @@ If the video has no sound, the best audio of its group is added. The main langua
 | Some formats have DRM | Only the others are considered |
 | Everything has DRM, or all the audio does | Error, before downloading anything |
 
+In a terminal, the CLI lists the formats first and shows a menu with one entry per resolution, plus audio only and, when it makes a difference, the most compatible version. `--best`, `--max`, `--compat` and `--quiet` skip it, and so does running without a terminal. The engine knows nothing about the menu: it only receives preferences.
+
+If audio only is chosen and the stream has no separate audio, the complete version is downloaded and its picture discarded.
+
 ### Downloading the pieces
 
 Segments download in parallel and are appended in order to one file per track. Those that arrive early wait in memory, up to about 192 MB. If a track is a single large file, it is requested in pieces of 4 MB.

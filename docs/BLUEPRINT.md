@@ -101,7 +101,8 @@ Reglas de la descarga automática:
 
 ## 4. Interfaz
 
-    okmp4 --src '<url>'                   mejor calidad
+    okmp4 --src '<url>'                   menú interactivo para elegir la calidad
+    okmp4 --src '<url>' --best            mejor calidad, sin preguntar
     okmp4 --src '<url>' --max 1080p       limita la resolución
     okmp4 --src '<url>' --audio           solo audio
     okmp4 --src '<url>' --compat          máxima compatibilidad

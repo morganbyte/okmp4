@@ -24,14 +24,20 @@ pub(crate) struct Args {
     #[arg(short, long, value_name = "PATH")]
     pub output: Option<PathBuf>,
 
-    /// Highest resolution to download, such as 1080p or 4k
+    /// Take the best quality without asking
     ///
-    /// Applies to streams that offer several. By default okmp4 takes the best.
-    /// If everything is larger, it takes the smallest.
+    /// Normally okmp4 shows a menu when a video comes in several qualities. It
+    /// never asks when it runs from a script.
+    #[arg(short, long, conflicts_with_all = ["max", "compat"])]
+    pub best: bool,
+
+    /// Highest resolution to download, such as 1080p or 4k, without asking
+    ///
+    /// If everything is larger, okmp4 takes the smallest.
     #[arg(short, long, value_name = "RESOLUTION", value_parser = parse_resolution)]
     pub max: Option<u32>,
 
-    /// Prefer formats that play anywhere (H.264 and AAC) over quality
+    /// Prefer formats that play anywhere (H.264 and AAC), without asking
     #[arg(long)]
     pub compat: bool,
 

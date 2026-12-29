@@ -17,11 +17,18 @@ Keep the single quotes: without them, the shell misreads links that contain `&` 
 - **Direct links** to video files: MP4, MOV, WebM, MKV, AVI, FLV, WMV, MPEG, TS and others. The file is saved exactly as it is.
 - **HLS and DASH streams**, from the link to their `.m3u8` or `.mpd` manifest. okmp4 takes the best quality and joins picture and sound without re-encoding. The result is an MP4, or an MKV when the codecs do not belong in MP4.
 
-```bash
-okmp4 --list --src 'https://example.com/master.m3u8'        # see the qualities
-okmp4 --max 1080p --src 'https://example.com/master.m3u8'   # limit the resolution
-okmp4 --compat --src 'https://example.com/master.m3u8'      # prefer H.264 and AAC
+When a stream comes in several qualities, okmp4 asks which one you want:
+
+```text
+$ okmp4 --src 'https://example.com/master.m3u8'
+What do you want to download? (arrows and Enter, Esc to cancel):
+> Best quality (2160p 4K)
+  1080p Full HD
+  720p HD
+  Audio only
 ```
+
+To skip the question, use `--best`, `--max 1080p` or `--compat`. Scripts are never asked: they get the best quality. See the [command reference](docs/cli.md).
 
 Streams need [ffmpeg](https://ffmpeg.org). If you do not have it, okmp4 downloads a copy for itself, verifies it and keeps it in `~/.local/share/okmp4`. Use `--no-auto-install` to prevent it.
 

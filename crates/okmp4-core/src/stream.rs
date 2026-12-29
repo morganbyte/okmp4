@@ -8,7 +8,7 @@ use reqwest::Url;
 use crate::failure::Failure;
 use crate::format::{Format, FormatKind, Source, fits_mp4, select};
 use crate::job::{Job, Outcome};
-use crate::mux::Container;
+use crate::mux::{Container, Joining};
 use crate::state::Files;
 use crate::{Error, Event, dash, hls};
 
@@ -60,7 +60,8 @@ impl<F: Fn(Event)> Job<'_, F> {
             .map(|i| &formats[i])
             .collect();
 
-        let has_video = picked.iter().any(|f| f.kind != FormatKind::Audio);
+        let audio_only = self.options.preferences.audio_only;
+        let has_video = !audio_only && picked.iter().any(|f| f.kind != FormatKind::Audio);
         let extension = match (fits_mp4(&picked), has_video) {
             (true, true) => "mp4",
             (true, false) => "m4a",
@@ -96,8 +97,12 @@ impl<F: Fn(Event)> Job<'_, F> {
         let tracks = self.segments(&chosen, &files).await?;
         (self.on_event)(Event::Joining);
         let discontinuous = chosen.iter().any(|c| c.track.discontinuous);
-        self.mux(&ffmpeg, &tracks, &files.part, container, discontinuous)
-            .await?;
+        let job = Joining {
+            container,
+            discontinuous,
+            audio_only,
+        };
+        self.mux(&ffmpeg, &tracks, &files.part, job).await?;
 
         let size = fs::metadata(&files.part)
             .map_err(Error::io(&files.part))?
