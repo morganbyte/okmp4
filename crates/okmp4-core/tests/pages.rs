@@ -58,9 +58,46 @@ async fn takes_the_best_version_and_the_title() {
     let link = server.url("/watch").parse().unwrap();
     let done = download(&link, &options, &cancel, |_| {}).await.unwrap();
     let name = done.path.file_name().unwrap().to_str().unwrap();
-    assert_eq!(name, "My clip: part 1_2 - large.mp4");
+    assert_eq!(name, "My clip: part 1_2.mp4");
     let expected = std::fs::read(dir.path().join("large.mp4")).unwrap();
     assert!(std::fs::read(&done.path).unwrap() == expected);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn separates_the_main_video_from_previews() {
+    let page = "<title>Main</title><script>f('180P_225K_1111.mp4','240P_1000K_2222.mp4',\
+                '720P_4000K_2222.mp4','180P_225K_3333.mp4')</script>";
+    let (dir, server) = setup(&[("page", page)]).await;
+    for name in [
+        "180P_225K_1111",
+        "240P_1000K_2222",
+        "720P_4000K_2222",
+        "180P_225K_3333",
+    ] {
+        let path = dir.path().join(format!("{name}.mp4"));
+        std::fs::copy(dir.path().join("small.mp4"), path).unwrap();
+    }
+    let found = videos(&server.url("/page")).await.unwrap();
+    let summary: Vec<_> = found
+        .iter()
+        .map(|v| (v.name.as_str(), v.main, v.selected))
+        .collect();
+    let expected = [
+        ("Main (720p).mp4", true, true),
+        ("Main (240p).mp4", true, false),
+        ("Main - 180P_225K_1111.mp4", false, false),
+        ("Main - 180P_225K_3333.mp4", false, false),
+    ];
+    assert_eq!(summary, expected);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn insists_when_the_server_is_busy() {
+    let page = "<title>Busy</title><video src=small.mp4></video>";
+    let (_dir, server) = setup(&[("page", page)]).await;
+    server.behavior.lock().unwrap().rejections = 2;
+    let found = videos(&server.url("/page")).await.unwrap();
+    assert_eq!(found.len(), 1);
 }
 
 #[tokio::test(flavor = "multi_thread")]

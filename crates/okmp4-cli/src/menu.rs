@@ -97,15 +97,114 @@ pub(crate) fn ask(choices: &[Choice]) -> Option<Preferences> {
     Some(choices[index].preferences)
 }
 
-/// Asks for one of the videos of a page, unless there is only one.
-pub(crate) fn ask_video(videos: &[PageVideo]) -> Option<&PageVideo> {
-    if let [only] = videos {
-        return Some(only);
+/// What was chosen in a page.
+#[derive(Debug, PartialEq)]
+pub(crate) struct Picked {
+    /// Position in the list of videos.
+    pub index: usize,
+    /// Nothing else to ask, because the quality is already decided.
+    pub preferences: Option<Preferences>,
+}
+
+#[derive(Debug, PartialEq)]
+enum Action {
+    Take(Picked),
+    /// Choose among the versions of the videos at these positions.
+    Open(Vec<usize>),
+    Others,
+}
+
+/// Asks for a video of a page and, if they are separate, for its quality.
+/// With `automatic`, the best allowed version is taken without asking.
+pub(crate) fn ask_video(videos: &[PageVideo], automatic: bool) -> Option<Picked> {
+    let all: Vec<usize> = (0..videos.len()).collect();
+    let mut groups: Vec<Vec<usize>> = all
+        .chunk_by(|a, b| videos[*a].video == videos[*b].video)
+        .map(<[usize]>::to_vec)
+        .collect();
+    let mut versions = Vec::new();
+    if videos[0].main || groups.len() == 1 {
+        versions = groups.remove(0);
     }
-    let labels: Vec<String> = videos.iter().map(video_label).collect();
-    let selected = videos.iter().position(|v| v.selected).unwrap_or(0);
-    let prompt = format!("This page has {} videos. Which one?", videos.len());
-    Some(&videos[select(&prompt, &labels, selected)?])
+    loop {
+        let (prompt, menu) = if versions.is_empty() {
+            let prompt = format!("This page has {} videos. Which one?", groups.len());
+            (prompt, video_menu(videos, &groups))
+        } else {
+            let prompt = "What do you want to download?".to_owned();
+            (prompt, version_menu(videos, &versions, groups.len()))
+        };
+        let index = match menu.as_slice() {
+            [_] => 0,
+            _ if automatic && !versions.is_empty() => 0,
+            _ => {
+                let labels: Vec<&str> = menu.iter().map(|(label, _)| label.as_str()).collect();
+                select(&prompt, &labels, 0)?
+            }
+        };
+        match menu.into_iter().nth(index)?.1 {
+            Action::Take(picked) => return Some(picked),
+            Action::Open(chosen) => {
+                versions = chosen;
+                groups.clear();
+            }
+            Action::Others => versions.clear(),
+        }
+    }
+}
+
+/// One entry per video.
+fn video_menu(videos: &[PageVideo], groups: &[Vec<usize>]) -> Vec<(String, Action)> {
+    groups
+        .iter()
+        .map(|group| {
+            let best = &videos[group[0]];
+            let label = match group.len() {
+                1 => video_label(best),
+                n => format!("{}, {n} versions", video_label(best)),
+            };
+            (label, Action::Open(group.clone()))
+        })
+        .collect()
+}
+
+/// One entry per quality, plus the way to the other videos.
+fn version_menu(videos: &[PageVideo], versions: &[usize], others: usize) -> Vec<(String, Action)> {
+    let mut menu = Vec::new();
+    let mut seen = BTreeSet::new();
+    for &index in versions {
+        let video = &videos[index];
+        let label = match video.quality {
+            // The best one of each quality goes first.
+            Some(q) if !seen.insert(q) => continue,
+            Some(q) if menu.is_empty() => format!("Best quality ({})", name(q)),
+            Some(q) => name(q),
+            None => video_label(video),
+        };
+        let preferences = video.quality.map(|_| Preferences::default());
+        let picked = Picked { index, preferences };
+        menu.push((label, Action::Take(picked)));
+    }
+    let first = &videos[versions[0]];
+    // With a single version, the formats of the stream are asked later.
+    if menu.len() > 1 && first.stream && first.quality.is_some() {
+        let audio_only = Preferences {
+            audio_only: true,
+            ..Preferences::default()
+        };
+        let picked = Picked {
+            index: versions[0],
+            preferences: Some(audio_only),
+        };
+        menu.push(("Audio only".into(), Action::Take(picked)));
+    }
+    if others > 0 {
+        menu.push((
+            format!("Other videos in this page ({others})"),
+            Action::Others,
+        ));
+    }
+    menu
 }
 
 pub(crate) fn video_label(video: &PageVideo) -> String {
@@ -179,6 +278,59 @@ mod tests {
             "Audio only",
         ];
         assert_eq!(offered, expected);
+    }
+
+    fn found(video: usize, quality: Option<u32>, stream: bool) -> PageVideo {
+        PageVideo {
+            link: "https://x.io/a.mp4".parse().unwrap(),
+            name: String::new(),
+            label: format!("v{video}"),
+            size: (!stream).then_some(1024),
+            stream,
+            video,
+            quality,
+            main: video == 0,
+            selected: false,
+        }
+    }
+
+    #[test]
+    fn shows_qualities_of_the_main_video_and_hides_the_rest() {
+        let videos = [
+            found(0, Some(1080), true),
+            found(0, Some(240), false),
+            found(0, Some(240), true),
+            found(1, Some(180), false),
+        ];
+        let menu = version_menu(&videos, &[0, 1, 2], 1);
+        let labels: Vec<_> = menu.iter().map(|(label, _)| label.as_str()).collect();
+        let expected = [
+            "Best quality (1080p Full HD)",
+            "240p",
+            "Audio only",
+            "Other videos in this page (1)",
+        ];
+        assert_eq!(labels, expected);
+        let picked = ask_video(&videos, true).unwrap();
+        assert_eq!(picked.index, 0);
+    }
+
+    #[test]
+    fn a_single_stream_still_asks_for_its_formats() {
+        let picked = ask_video(&[found(0, None, true)], false).unwrap();
+        assert_eq!((picked.index, picked.preferences), (0, None));
+    }
+
+    #[test]
+    fn galleries_list_one_entry_per_video() {
+        let videos = [
+            found(1, Some(720), false),
+            found(1, Some(360), false),
+            found(2, None, true),
+        ];
+        let menu = video_menu(&videos, &[vec![0, 1], vec![2]]);
+        let labels: Vec<_> = menu.iter().map(|(label, _)| label.as_str()).collect();
+        assert_eq!(labels, ["v1 (1.00 KiB), 2 versions", "v2 (stream)"]);
     }
 
     #[test]

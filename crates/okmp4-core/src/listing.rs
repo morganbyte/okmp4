@@ -13,7 +13,8 @@ pub enum Listing {
     },
     /// A stream with one or more formats.
     Stream(Vec<StreamFormat>),
-    /// A web page with one or more videos. Never empty.
+    /// A web page with one or more videos. Never empty. The versions of a video
+    /// are together, from best to worst, and the main video goes first.
     Page(Vec<PageVideo>),
 }
 
@@ -30,6 +31,12 @@ pub struct PageVideo {
     pub size: Option<u64>,
     /// Whether it is a stream, which may have several qualities.
     pub stream: bool,
+    /// Equal for the entries that are versions of the same video.
+    pub video: usize,
+    /// Resolution of this version, as in 1080p, if the page tells it.
+    pub quality: Option<u32>,
+    /// Belongs to the video the page is about, if there is a clear one.
+    pub main: bool,
     /// Would be downloaded if the page itself was given to `download`.
     pub selected: bool,
 }

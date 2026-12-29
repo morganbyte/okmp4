@@ -38,6 +38,7 @@ mod sniff;
 mod state;
 mod stream;
 mod tuner;
+mod version;
 
 pub use error::Error;
 pub use event::{Event, Notice};

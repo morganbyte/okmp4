@@ -30,7 +30,26 @@ pub(crate) fn file_name(disposition: Option<&str>, url: &Url, extension: &str) -
     format!("{}.{ext}", truncate(stem))
 }
 
-fn is_video_extension(extension: &str) -> bool {
+/// Names that say nothing about the video.
+const GENERIC: &[&str] = &[
+    "master",
+    "index",
+    "playlist",
+    "manifest",
+    "main",
+    "stream",
+    "video",
+    "hls",
+    "dash",
+    "prog_index",
+    "chunklist",
+];
+
+pub(crate) fn is_generic(name: &str) -> bool {
+    GENERIC.contains(&name.to_ascii_lowercase().as_str())
+}
+
+pub(crate) fn is_video_extension(extension: &str) -> bool {
     let extension = extension.to_ascii_lowercase();
     let manifest = ["m3u8", "mpd", "ism"].contains(&extension.as_str());
     manifest || EXTENSIONS.contains(&extension.as_str())
@@ -39,19 +58,6 @@ fn is_video_extension(extension: &str) -> bool {
 /// Name for a stream, without extension. Manifests tend to be called "master"
 /// or "index", so the folder usually says more.
 pub(crate) fn stream_name(url: &Url) -> String {
-    const GENERIC: &[&str] = &[
-        "master",
-        "index",
-        "playlist",
-        "manifest",
-        "main",
-        "stream",
-        "video",
-        "hls",
-        "dash",
-        "prog_index",
-        "chunklist",
-    ];
     let segments: Vec<_> = url.path_segments().into_iter().flatten().collect();
     for segment in segments.into_iter().rev() {
         let decoded = percent_decode_str(segment).decode_utf8_lossy();
@@ -60,7 +66,7 @@ pub(crate) fn stream_name(url: &Url) -> String {
             _ => &decoded,
         };
         let name = sanitize(stem);
-        if !name.is_empty() && !GENERIC.contains(&name.to_ascii_lowercase().as_str()) {
+        if !name.is_empty() && !is_generic(&name) {
             return truncate(&name).to_owned();
         }
     }

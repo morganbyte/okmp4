@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
-use reqwest::Url;
+use reqwest::{Client, Url};
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
@@ -15,18 +15,65 @@ use crate::name::{stream_name, titled};
 use crate::page::{self, Candidate, Page};
 use crate::probe::{Link, probe};
 use crate::state::public_url;
+use crate::version::{Version, version};
 use crate::{Error, Event, PageVideo};
 
 const MAX_PAGE: u64 = 16 * 1024 * 1024;
 /// A player inside a player inside the page.
 const MAX_DEPTH: usize = 2;
 const CHECKS_AT_ONCE: usize = 6;
+const CHECK_ATTEMPTS: u32 = 3;
+const CHECK_PAUSE: Duration = Duration::from_millis(500);
 const CHECK_TIMEOUT: Duration = Duration::from_secs(12);
 
-/// A video that answered, with its group.
+/// A video that answered.
 struct Checked {
-    group: usize,
+    kbps: Option<u32>,
     video: PageVideo,
+}
+
+/// Which video each candidate belongs to, and which one the page is about.
+struct Grouping {
+    versions: Vec<Version>,
+    videos: Vec<usize>,
+    /// The only video, or the one that comes in clearly more versions.
+    main: Option<usize>,
+}
+
+fn group(candidates: &[Candidate]) -> Grouping {
+    let mut versions: Vec<Version> = candidates.iter().map(|c| version(&c.url)).collect();
+    let sized = versions.iter().filter(|v| v.original_of.is_none());
+    let sized: HashSet<String> = sized.map(|v| v.key.clone()).collect();
+    for version in &mut versions {
+        if let Some(key) = version.original_of.take_if(|key| sized.contains(key)) {
+            version.key = key;
+        }
+    }
+    let mut by_key: HashMap<&str, usize> = HashMap::new();
+    let mut by_group: HashMap<usize, usize> = HashMap::new();
+    let mut counts: Vec<usize> = Vec::new();
+    let mut videos = Vec::new();
+    for (candidate, version) in candidates.iter().zip(&versions) {
+        let known = by_key.get(version.key.as_str()).copied();
+        let known = known.or_else(|| by_group.get(&candidate.group).copied());
+        let video = known.unwrap_or(counts.len());
+        if video == counts.len() {
+            counts.push(0);
+        }
+        counts[video] += 1;
+        by_key.insert(&version.key, video);
+        by_group.insert(candidate.group, video);
+        videos.push(video);
+    }
+    let most = counts.iter().copied().max().unwrap_or(0);
+    let mut leaders = (0..counts.len()).filter(|&v| counts[v] == most);
+    let leader = leaders.next().filter(|_| leaders.next().is_none());
+    let main = leader.filter(|_| most > 1 || counts.len() == 1);
+    Grouping {
+        versions,
+        videos,
+        main,
+    }
 }
 
 impl<F: Fn(Event)> Job<'_, F> {
@@ -61,7 +108,10 @@ impl<F: Fn(Event)> Job<'_, F> {
                     .check(link, &address, candidates, title.as_deref())
                     .await?;
                 checked.extend(found.into_iter().map(|c| Checked {
-                    group: c.group + index * 1_000_000,
+                    video: PageVideo {
+                        video: c.video.video + index * 1_000_000,
+                        ..c.video
+                    },
                     ..c
                 }));
                 for frame in page.frames {
@@ -73,7 +123,7 @@ impl<F: Fn(Event)> Job<'_, F> {
                 }
             }
             if !checked.is_empty() {
-                return Ok(choose(checked));
+                return Ok(arrange(checked, self.options.preferences.max));
             }
             pages = frames;
         }
@@ -103,15 +153,19 @@ impl<F: Fn(Event)> Job<'_, F> {
     ) -> Result<Vec<Checked>, Failure> {
         // Decided before checking, so that a server that fails today does not
         // change the names, which would prevent resuming.
-        let several = candidates.windows(2).any(|w| w[0].group != w[1].group);
+        let grouping = group(&candidates);
         let permits = Arc::new(Semaphore::new(CHECKS_AT_ONCE));
         let mut checks = JoinSet::new();
         for (order, candidate) in candidates.into_iter().enumerate() {
             let title = candidate.title.as_deref().or(page_title);
             let stem = stream_name(&candidate.url);
-            let name = title.map(|t| match several {
-                true => format!("{t} - {stem}"),
-                false => t.to_owned(),
+            let video = grouping.videos[order];
+            let main = grouping.main == Some(video);
+            let Version { quality, kbps, .. } = grouping.versions[order];
+            let name = title.map(|t| match quality {
+                _ if !main => format!("{t} - {stem}"),
+                Some(quality) => format!("{t} ({quality}p)"),
+                None => t.to_owned(),
             });
             let label = match &candidate.title {
                 Some(title) if *title != stem => format!("{title} - {stem}"),
@@ -122,11 +176,7 @@ impl<F: Fn(Event)> Job<'_, F> {
             let permits = permits.clone();
             checks.spawn(async move {
                 let _permit = permits.acquire().await.expect("never closed");
-                let check = probe(&client, &link.url);
-                let result = tokio::time::timeout(CHECK_TIMEOUT, check)
-                    .await
-                    .ok()?
-                    .ok()?;
+                let result = answer(&client, &link.url).await?;
                 let (name, size, stream) = match result {
                     Link::File(remote) => (remote.name, remote.total, false),
                     Link::Stream { .. } => (stream_name(&link.url), None, true),
@@ -142,10 +192,12 @@ impl<F: Fn(Event)> Job<'_, F> {
                     label,
                     size,
                     stream,
+                    video,
+                    quality,
+                    main,
                     selected: false,
                 };
-                let group = candidate.group;
-                Some((order, Checked { group, video }))
+                Some((order, Checked { kbps, video }))
             });
         }
         let results = tokio::select! {
@@ -172,32 +224,95 @@ impl<F: Fn(Event)> Job<'_, F> {
     }
 }
 
-/// Adds the folder to labels that are repeated, such as "360p".
-fn tell_apart(found: &mut [Checked]) {
-    let mut count = HashMap::new();
-    for c in found.iter() {
-        *count.entry(c.video.label.clone()).or_insert(0) += 1;
+/// Checks a link, insisting a little if the problem looks temporary. Otherwise
+/// a busy server would make qualities come and go from the menu.
+async fn answer(client: &Client, url: &Url) -> Option<Link> {
+    for attempt in 1..=CHECK_ATTEMPTS {
+        let failure = match tokio::time::timeout(CHECK_TIMEOUT, probe(client, url)).await {
+            Ok(Ok(link)) => return Some(link),
+            Ok(Err(failure)) => failure,
+            Err(_) => return None,
+        };
+        if !failure.is_transient() || attempt == CHECK_ATTEMPTS {
+            return None;
+        }
+        let asked = match failure {
+            Failure::Throttled { after, .. } => after,
+            _ => None,
+        };
+        tokio::time::sleep(asked.unwrap_or(CHECK_PAUSE).min(4 * CHECK_PAUSE)).await;
     }
-    for c in found.iter_mut().filter(|c| count[&c.video.label] > 1) {
-        let folder = c.video.link.url.join(".").map(|u| stream_name(&u));
-        if let Ok(folder) = folder {
-            c.video.label = format!("{folder}/{}", c.video.label);
+    None
+}
+
+/// Adds the extension to labels that are repeated, or else the folder, as in
+/// "clip/360p".
+fn tell_apart(found: &mut [Checked]) {
+    let mut same: HashMap<String, Vec<usize>> = HashMap::new();
+    for (i, c) in found.iter().enumerate() {
+        same.entry(c.video.label.clone()).or_default().push(i);
+    }
+    for (label, positions) in same.into_iter().filter(|(_, p)| p.len() > 1) {
+        let extension = |i: usize| {
+            let path = found[i].video.link.url.path();
+            path.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase())
+        };
+        let extensions: Vec<_> = positions.iter().map(|&i| extension(i)).collect();
+        let distinct: HashSet<_> = extensions.iter().collect();
+        let enough = distinct.len() == positions.len() && !distinct.contains(&None);
+        for (&i, extension) in positions.iter().zip(&extensions) {
+            let video = &mut found[i].video;
+            if let (true, Some(extension)) = (enough, extension) {
+                video.label = format!("{label}.{extension}");
+            } else if let Ok(folder) = video.link.url.join(".") {
+                video.label = format!("{}/{label}", stream_name(&folder));
+            }
         }
     }
 }
 
-/// Marks the best version of the first video, which is the most reliable one.
-fn choose(mut checked: Vec<Checked>) -> Vec<PageVideo> {
-    let first = checked[0].group;
-    let best = (0..checked.len())
-        .filter(|&i| checked[i].group == first)
-        .max_by_key(|&i| {
-            let video = &checked[i].video;
-            (video.stream, video.size, std::cmp::Reverse(i))
-        });
-    if let Some(i) = best {
-        checked[i].video.selected = true;
+/// Puts the main video first and the best version of each video before the
+/// rest, and selects the first of all. Versions above `max` go last.
+fn arrange(mut checked: Vec<Checked>, max: Option<u32>) -> Vec<PageVideo> {
+    let mut order = HashMap::new();
+    for c in &checked {
+        let next = order.len();
+        order.entry(c.video.video).or_insert(next);
     }
+    // A file that does not tell its quality, next to smaller ones that do, is
+    // the original they were made from.
+    let mut largest: HashMap<usize, u64> = HashMap::new();
+    for v in checked.iter().map(|c| &c.video) {
+        if let (Some(_), Some(size)) = (v.quality, v.size) {
+            let known = largest.entry(v.video).or_default();
+            *known = size.max(*known);
+        }
+    }
+    let is_original = |v: &PageVideo| {
+        let others = largest.get(&v.video);
+        max.is_none() && v.quality.is_none() && others.is_some_and(|&s| v.size > Some(s))
+    };
+    let rank = |c: &Checked| {
+        let v = &c.video;
+        let fits = max.is_none_or(|max| v.quality.is_none_or(|q| q <= max));
+        let quality = v.quality.unwrap_or(0);
+        (
+            fits,
+            is_original(v),
+            // A stream without a fixed quality probably has them all.
+            v.stream && v.quality.is_none(),
+            if fits { quality } else { u32::MAX - quality },
+            c.kbps,
+            // At the same quality, one file is simpler than many pieces.
+            !v.stream,
+            v.size,
+        )
+    };
+    checked.sort_by(|a, b| {
+        let place = |c: &Checked| (!c.video.main, order[&c.video.video]);
+        place(a).cmp(&place(b)).then_with(|| rank(b).cmp(&rank(a)))
+    });
+    checked[0].video.selected = true;
     checked.into_iter().map(|c| c.video).collect()
 }
 
@@ -220,9 +335,12 @@ mod tests {
             label: String::new(),
             size: Some(size),
             stream,
+            video: group,
+            quality: None,
+            main: false,
             selected: false,
         };
-        Checked { group, video }
+        Checked { kbps: None, video }
     }
 
     #[test]
@@ -243,25 +361,81 @@ mod tests {
         tell_apart(&mut list);
         let labels: Vec<_> = list.iter().map(|c| c.video.label.as_str()).collect();
         assert_eq!(labels, ["one/360p", "two/360p", "other"]);
+
+        let mut list = vec![checked(1, 1, false), checked(1, 2, false)];
+        list[1].video.link = "https://x.io/a.ogg".parse().unwrap();
+        tell_apart(&mut list);
+        let labels: Vec<_> = list.iter().map(|c| c.video.label.as_str()).collect();
+        assert_eq!(labels, [".mp4", ".ogg"]);
     }
 
     #[test]
     fn prefers_the_best_version_of_the_first_video() {
-        let selected = |list| {
-            let videos: Vec<PageVideo> = choose(list);
-            videos.iter().position(|v| v.selected).unwrap()
+        let first = |list, max| {
+            let v: Vec<PageVideo> = arrange(list, max);
+            assert!(v[0].selected && v[1..].iter().all(|v| !v.selected));
+            (v[0].size.unwrap(), v[0].stream)
         };
         let list = vec![
             checked(1, 5, false),
             checked(1, 9, false),
             checked(2, 99, false),
         ];
-        assert_eq!(selected(list), 1);
+        assert_eq!(first(list, None), (9, false));
         let list = vec![
             checked(1, 5, false),
             checked(1, 0, true),
             checked(2, 99, true),
         ];
-        assert_eq!(selected(list), 1);
+        assert_eq!(first(list, None), (0, true));
+
+        let qualities = || {
+            let mut list = vec![
+                checked(1, 240, false),
+                checked(1, 1080, true),
+                checked(1, 720, true),
+            ];
+            for c in &mut list {
+                c.video.quality = c.video.size.map(|s| s as u32);
+            }
+            list
+        };
+        assert_eq!(first(qualities(), None).0, 1080);
+        assert_eq!(first(qualities(), Some(800)).0, 720);
+        assert_eq!(first(qualities(), Some(100)).0, 240);
+
+        let with_original = || {
+            let mut list = qualities();
+            list.push(checked(1, 5000, false));
+            list
+        };
+        assert_eq!(first(with_original(), None).0, 5000);
+        assert_eq!(first(with_original(), Some(800)).0, 720);
+    }
+
+    #[test]
+    fn finds_the_main_video() {
+        let page = |paths: &[&str]| -> Grouping {
+            let candidates: Vec<Candidate> = paths
+                .iter()
+                .enumerate()
+                .map(|(group, path)| Candidate {
+                    url: Url::parse(&format!("https://x.io/{path}")).unwrap(),
+                    group,
+                    title: None,
+                })
+                .collect();
+            group(&candidates)
+        };
+        let g = page(&[
+            "180P_9999.mp4",
+            "240P_1234.mp4",
+            "720P_1234.mp4/master.m3u8",
+            "x.mp4",
+        ]);
+        assert_eq!((g.videos, g.main), (vec![0, 1, 1, 2], Some(1)));
+        // A gallery has no main video.
+        assert_eq!(page(&["one/360p.mp4", "two/360p.mp4"]).main, None);
+        assert_eq!(page(&["only.mp4"]).main, Some(0));
     }
 }

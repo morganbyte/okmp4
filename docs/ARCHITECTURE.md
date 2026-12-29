@@ -22,6 +22,7 @@ URL -> probe-+                                              +-> rename -> <name>
 | `job` | Entry points, options, and the path each link takes |
 | `probe`, `sniff` | First request: what the link is, recognized by its first bytes |
 | `page`, `search` | Read a web page, and check which of its links are videos |
+| `version` | Recognizes links to the same video in other qualities |
 | `link` | An address, plus the site and cookies that led to it |
 | `name` | Turns remote names into safe local ones |
 | `engine`, `plan` | Downloads one file, sharing its bytes among connections |
@@ -50,7 +51,11 @@ Content wins over `Content-Type`, because servers often mislabel videos. HLS and
 
 `search` then probes up to 40 of them, 6 at a time, and keeps the ones that are really videos. If none is, it repeats the process with the frames of the page, up to two levels deep.
 
-A page with several videos opens a menu. Without a menu, the best version of the first video is taken: a stream if there is one, or else the largest file. The page title names the file.
+Temporary failures are tried up to three times, so that a busy server does not make options come and go.
+
+`version` recognizes links to the same video in different qualities, because sites tend to write the quality in the address: `1080P_8000K_12345.mp4` and `720P_4000K_12345.mp4` only differ in that. The video with the most versions is taken as the main one, and the rest are usually previews of related videos. The menu then offers the qualities of the main video, and leaves the others behind one last option. If no video stands out, as in a gallery, the menu lists them all.
+
+Without a menu, the best version of the main video is taken, or that of the first one if there is no main video. `--max` applies here too. The page title names the file, with the quality when the address tells it.
 
 Servers often deliver videos only to visitors of their site, so requests carry the origin of the page as `Referer`, and any cookies it set. Cookies stay in memory. okmp4 identifies itself with its own name, and does not try to get around sites that block automatic visits.
 

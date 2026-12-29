@@ -79,23 +79,32 @@ async fn main() -> ExitCode {
     }
 
     if !args.best && !args.quiet && menu::is_possible() {
+        let automatic = args.compat || args.max.is_some();
         // This takes a few requests more, but small ones.
         let mut listing = match look_up(&link, &options, &cancel, |event| ui.handle(event)).await {
             Ok(listing) => listing,
             Err(error) => return fail(&error),
         };
-        if let Listing::Page(videos) = listing {
-            match tokio::task::block_in_place(|| menu::ask_video(&videos)) {
-                Some(video) => link = video.link.clone(),
-                None => return fail(&Error::Cancelled),
-            }
-            listing = match look_up(&link, &options, &cancel, |event| ui.handle(event)).await {
-                Ok(listing) => listing,
-                Err(error) => return fail(&error),
+        let mut decided = automatic;
+        if let Listing::Page(videos) = &listing {
+            let picked = tokio::task::block_in_place(|| menu::ask_video(videos, automatic));
+            let Some(picked) = picked else {
+                return fail(&Error::Cancelled);
             };
+            link = videos[picked.index].link.clone();
+            if let Some(preferences) = picked.preferences.filter(|_| !automatic) {
+                options.preferences = preferences;
+                decided = true;
+            }
+            if !decided {
+                listing = match look_up(&link, &options, &cancel, |event| ui.handle(event)).await {
+                    Ok(listing) => listing,
+                    Err(error) => return fail(&error),
+                };
+            }
         }
         let choices = menu::choices(&listing);
-        if !choices.is_empty() && !args.compat && args.max.is_none() {
+        if !decided && !choices.is_empty() {
             match tokio::task::block_in_place(|| menu::ask(&choices)) {
                 Some(preferences) => options.preferences = preferences,
                 None => return fail(&Error::Cancelled),
