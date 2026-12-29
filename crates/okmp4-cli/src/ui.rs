@@ -25,7 +25,6 @@ enum Mode {
 #[derive(Default)]
 struct State {
     bar: Option<ProgressBar>,
-    total: Option<u64>,
     /// Last tenth printed in plain mode.
     tenth: u64,
 }
@@ -65,8 +64,10 @@ impl Ui {
                     .unwrap_or_default()
                     .to_string_lossy()
                     .into_owned();
-                let size = total.map_or("unknown size".into(), |t| HumanBytes(t).to_string());
-                let mut line = format!("{name} ({size})");
+                let mut line = name;
+                if let Some(total) = total {
+                    line += &format!(" ({})", HumanBytes(total));
+                }
                 if resumed > 0 {
                     line += &format!(", resuming from {}", HumanBytes(resumed));
                 }
@@ -74,17 +75,38 @@ impl Ui {
                     line += ", cannot be resumed if interrupted";
                 }
                 say!("{line}");
-                state.total = total;
                 state.tenth = total.filter(|t| *t > 0).map_or(0, |t| resumed * 10 / t);
                 if matches!(self.mode, Mode::Bar) {
                     state.bar = Some(bar(total, resumed));
                 }
             }
+            Event::Installing {
+                program,
+                host,
+                size,
+            } => {
+                let size_text = HumanBytes(size);
+                say!("Downloading {program} from {host} ({size_text}, only this time)");
+                state.tenth = 0;
+                if matches!(self.mode, Mode::Bar) {
+                    state.bar = Some(bar(Some(size), 0));
+                }
+            }
+            Event::Joining => {
+                if let Some(bar) = state.bar.take() {
+                    bar.finish_and_clear();
+                }
+                say!("Writing the final file");
+            }
             Event::Progress {
                 downloaded,
+                total,
                 connections,
-            } => match (&state.bar, state.total) {
+            } => match (&state.bar, total) {
                 (Some(bar), _) => {
+                    if let Some(total) = total {
+                        bar.set_length(total);
+                    }
                     bar.set_position(downloaded);
                     let s = if connections == 1 { "" } else { "s" };
                     bar.set_message(format!("{connections} connection{s}"));

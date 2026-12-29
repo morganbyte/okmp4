@@ -20,9 +20,22 @@ pub enum Event {
     Progress {
         /// Bytes written so far, including resumed ones.
         downloaded: u64,
+        /// Size in bytes. For streams it is an estimate that keeps changing.
+        total: Option<u64>,
         /// Connections in use.
         connections: usize,
     },
+    /// A program is missing and its download begins, followed by `Progress`.
+    Installing {
+        /// Name of the program.
+        program: &'static str,
+        /// Where it comes from.
+        host: String,
+        /// Size of the download in bytes.
+        size: u64,
+    },
+    /// The pieces are complete and the final file is being written.
+    Joining,
     /// Something unusual that did not stop the download.
     Notice(Notice),
 }

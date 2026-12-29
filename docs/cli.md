@@ -9,7 +9,7 @@ Usage: okmp4 [OPTIONS] --src <URL>
 
 Options:
   -s, --src <URL>
-          Link to the video file, in single quotes
+          Link to the video, in single quotes
 
           Without quotes, the shell gives "&" and "?" a meaning of their own and cuts or rejects the link.
 
@@ -17,6 +17,17 @@ Options:
           Where to save it: a file, or a directory
 
           A path is a directory if it already exists as one or ends in "/". By default the video goes to the current directory with its own name.
+
+  -m, --max <RESOLUTION>
+          Highest resolution to download, such as 1080p or 4k
+
+          Applies to streams that offer several. By default okmp4 takes the best. If everything is larger, it takes the smallest.
+
+      --compat
+          Prefer formats that play anywhere (H.264 and AAC) over quality
+
+  -l, --list
+          Show the available formats without downloading
 
   -c, --connections <N>
           Maximum number of parallel connections
@@ -27,6 +38,9 @@ Options:
 
   -f, --force
           Overwrite the destination if it exists
+
+      --no-auto-install
+          Do not download ffmpeg when it is needed and missing
 
   -q, --quiet
           Show nothing but errors and the final path
@@ -39,6 +53,9 @@ Options:
 
 Interrupted downloads resume by running the same command again.
 
+Streams (HLS and DASH) need ffmpeg. If it is not installed, okmp4 downloads a
+copy for itself to ~/.local/share/okmp4 and checks that it is authentic.
+
 The path of the finished file is printed to standard output. Everything else
 goes to standard error.
 
@@ -48,5 +65,7 @@ Exit codes:
   2    Wrong usage, including invalid links
   3    Network or server error
   4    The link is not something okmp4 can download
+  5    The video is protected with DRM
+  6    A needed program is missing or could not be verified
   130  Interrupted with Ctrl+C
 ```

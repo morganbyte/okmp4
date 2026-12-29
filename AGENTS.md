@@ -7,6 +7,7 @@ Rules for anyone, human or agent, who changes this repository.
 ```bash
 git config core.hooksPath .githooks      # once, to check commit messages
 cargo test --workspace
+cargo test --workspace -- --include-ignored   # also the stream tests, which need ffmpeg
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all
 UPDATE_DOCS=1 cargo test -p okmp4        # regenerate docs/cli.md

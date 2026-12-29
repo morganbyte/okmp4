@@ -27,11 +27,49 @@ pub(crate) fn file_name(disposition: Option<&str>, url: &Url, extension: &str) -
         Some((stem, ext)) if known && !stem.is_empty() => (stem, ext),
         _ => (name.as_str(), extension),
     };
-    let mut end = stem.len().min(MAX_BYTES);
-    while !stem.is_char_boundary(end) {
+    format!("{}.{ext}", truncate(stem))
+}
+
+/// Name for a stream, without extension. Manifests tend to be called "master"
+/// or "index", so the folder usually says more.
+pub(crate) fn stream_name(url: &Url) -> String {
+    const GENERIC: &[&str] = &[
+        "master",
+        "index",
+        "playlist",
+        "manifest",
+        "main",
+        "stream",
+        "video",
+        "hls",
+        "dash",
+        "prog_index",
+        "chunklist",
+    ];
+    let segments: Vec<_> = url.path_segments().into_iter().flatten().collect();
+    for segment in segments.into_iter().rev() {
+        let decoded = percent_decode_str(segment).decode_utf8_lossy();
+        let stem = ["m3u8", "mpd", "ism", "mp4"]
+            .iter()
+            .fold(&*decoded, |name, ext| {
+                name.strip_suffix(ext)
+                    .and_then(|n| n.strip_suffix('.'))
+                    .unwrap_or(name)
+            });
+        let name = sanitize(stem);
+        if !name.is_empty() && !GENERIC.contains(&name.to_ascii_lowercase().as_str()) {
+            return truncate(&name).to_owned();
+        }
+    }
+    "video".into()
+}
+
+fn truncate(name: &str) -> &str {
+    let mut end = name.len().min(MAX_BYTES);
+    while !name.is_char_boundary(end) {
         end -= 1;
     }
-    format!("{}.{ext}", &stem[..end])
+    &name[..end]
 }
 
 fn from_url(url: &Url) -> Option<String> {
@@ -134,6 +172,18 @@ mod tests {
             "rf[2J.mp4"
         );
         assert_eq!(name(Some("inline; filename=\"..\""), u), "video.mp4");
+    }
+
+    #[test]
+    fn streams_skip_generic_names() {
+        let name = |u: &str| stream_name(&Url::parse(u).unwrap());
+        assert_eq!(
+            name("https://x.io/shows/my%20clip/master.m3u8?a=b"),
+            "my clip"
+        );
+        assert_eq!(name("https://x.io/bbb.mpd"), "bbb");
+        assert_eq!(name("https://x.io/clip.ism/Manifest.mpd"), "clip");
+        assert_eq!(name("https://x.io/index.m3u8"), "video");
     }
 
     #[test]

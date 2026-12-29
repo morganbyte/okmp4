@@ -5,33 +5,37 @@ Describes what is implemented today. For the goals of 1.0, see the [blueprint](B
 ## Overview
 
 ```text
-URL -> probe -> plan -> workers -> <name>.okmp4.part -> rename -> <name>
-                  ^        |
-                  +- tuner +-> <name>.okmp4.json (what is missing)
+             +- file ---> engine ---------------------------+
+URL -> probe-+                                              +-> rename -> <name>
+             +- stream -> hls/dash -> format -> segments -> mux
 ```
 
 | Crate | Responsibility |
 |---|---|
 | `okmp4-core` | Everything about downloading. Never prints; reports `Event`s |
-| `okmp4` (`crates/okmp4-cli`) | Arguments, progress bar, messages and exit codes |
+| `okmp4` (`crates/okmp4-cli`) | Arguments, progress bar, tables, messages and exit codes |
 
 | Module in `okmp4-core` | Responsibility |
 |---|---|
-| `probe` | First request: type, size, range support, validators, name |
-| `sniff` | Recognizes formats by their first bytes |
+| `job` | Entry points, options, and the path each link takes |
+| `probe`, `sniff` | First request: what the link is, recognized by its first bytes |
 | `name` | Turns remote names into safe local ones |
-| `plan` | Which bytes are missing and who is fetching them |
-| `tuner` | How many connections to use |
-| `engine` | Runs workers, retries, reports and saves |
+| `engine`, `plan` | Downloads one file, sharing its bytes among connections |
+| `hls`, `dash` | Turn manifests into a common list of formats |
+| `format` | Chooses the format to download |
+| `segments` | Downloads the pieces of a stream |
+| `mux` | Joins tracks with ffmpeg |
+| `deps` | Finds or installs ffmpeg |
+| `pacer`, `tuner`, `failure` | How many connections to use, and when to retry |
 | `state` | Partial files, locking and resuming |
 
 ## Identifying the link
 
 The probe asks for the first 4 KiB with a `Range` header. One request answers everything: a `206` response proves that ranges work and gives the total size, and the bytes identify the format.
 
-Content wins over `Content-Type`, because servers often mislabel videos. Pages and playlists are rejected with a specific message.
+Content wins over `Content-Type`, because servers often mislabel videos. HLS and DASH manifests continue as streams, and web pages are rejected with a specific message.
 
-## Downloading in parallel
+## Files: downloading in parallel
 
 The file is divided into one segment per initial connection. When a worker runs out of work, it takes half of the largest segment in progress. This avoids both waiting for one slow connection and making a request for every small block. Segments with less than 2 MiB left are not split.
 
@@ -49,6 +53,37 @@ The tuner starts with up to 8 connections. It doubles them while that raises the
 | A request is refused while others work | Limit to the number that works |
 | Everything fails at once | Treat as an outage and keep the limit |
 
+## Streams
+
+### Choosing a format
+
+Both protocols become a list of formats: video, audio, or both together. The best video is the one with the highest resolution, then frame rate, then bitrate. Resolution means the short side, so that `--max 1080p` also makes sense for vertical videos.
+
+If the video has no sound, the best audio of its group is added. The main language is preferred, and narration for blind people is avoided.
+
+| Situation | Result |
+|---|---|
+| `--compat` | H.264 comes first, then AAC, then the usual order |
+| Pure Dolby Vision | Avoided if there is an alternative, because many players show wrong colors |
+| Some formats have DRM | Only the others are considered |
+| Everything has DRM, or all the audio does | Error, before downloading anything |
+
+### Downloading the pieces
+
+Segments download in parallel and are appended in order to one file per track. Those that arrive early wait in memory, up to about 192 MB. If a track is a single large file, it is requested in pieces of 4 MB.
+
+Standard HLS encryption (AES-128) is supported, since the server gives the key to anyone who can read the stream. DRM systems are not.
+
+The total size is unknown beforehand. The progress bar shows an estimate based on the declared bitrate, corrected with the real size of what has arrived.
+
+### Joining
+
+ffmpeg copies the tracks into the final container, without re-encoding. Original timestamps are kept when both tracks share a clock, so that sound and picture stay in sync. The input format is always stated and only local files are allowed, which limits what a hostile stream can do to ffmpeg.
+
+### ffmpeg
+
+The one in `PATH` is preferred. Otherwise okmp4 uses its own copy, and downloads it the first time. The expected SHA-256 is part of the okmp4 source, and nothing is written to disk unless it matches. See [decision 0006](adr/0006-pinned-ffmpeg.md).
+
 ## Failures
 
 Retries wait 0.5 s, then double, up to 60 s. okmp4 gives up after 8 consecutive retries without receiving data. Any progress resets the count. Connections that fail together count once.
@@ -61,6 +96,8 @@ Errors such as `403` or `404` are final, unless other connections are working.
 
 Progress is saved every 5 seconds, and also on Ctrl+C or an error. The data is synced to disk **before** the state that vouches for it, so a crash or power cut can lose recent progress but not corrupt the result.
 
+### Files
+
 Resuming requires all of this:
 
 - The same link, ignoring its query. Signed links change on every visit.
@@ -68,18 +105,28 @@ Resuming requires all of this:
 
 Otherwise the download starts over with a warning. Segment requests also carry `If-Range`, so a file that changes midway is detected and restarted rather than mixed. This depends on the server sending a strong `ETag` or `Last-Modified`.
 
+### Streams
+
+A stream resumes at the first missing segment, if the link and the list of segments are the same, ignoring queries. Choosing another quality changes the list, so it starts over. There is no `If-Range` here: a server that replaces a segment under the same address goes unnoticed.
+
+### Conflicts
+
 If an unfinished download from a different link has the same name, okmp4 stops instead of discarding it.
 
-## Files
+## Files on disk
 
 | File | Purpose |
 |---|---|
-| `<name>.okmp4.part` | Data, at full size from the start. Locked while in use |
-| `<name>.okmp4.json` | Missing ranges and validators. The URL is stored without credentials or query |
+| `<name>.okmp4.part` | Data of a file, at full size from the start, or the output of ffmpeg. Locked while in use |
+| `<name>.okmp4.track1`, `.track2` | Picture and sound of a stream until they are joined |
+| `<name>.okmp4.json` | What is missing and how to recognize the remote content. The URL is stored without credentials or query |
 | `<name>` | Appears only when complete |
 
 ## Known limits
 
 - No check against a published checksum, since servers rarely offer one.
 - Partial downloads without range support are deleted, because they cannot be reused.
+- Live streams, DASH with several periods and HLS that changes initialization data midway are rejected. The last two are common in videos with inserted ads.
+- Subtitles are ignored.
+- Streams need up to twice the size of the video on disk while joining.
 - `SIGTERM` does not save first, so up to about 5 seconds of progress can be lost.

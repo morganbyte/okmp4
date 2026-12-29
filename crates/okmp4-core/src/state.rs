@@ -10,6 +10,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use reqwest::Url;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::Error;
@@ -21,7 +22,7 @@ const VERSION: u32 = 1;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct State {
     version: u32,
-    url: String,
+    pub url: String,
     total: u64,
     etag: Option<String>,
     last_modified: Option<String>,
@@ -75,7 +76,7 @@ impl State {
 }
 
 /// The URL without credentials, query or fragment, which may hold secrets.
-fn public_url(url: &Url) -> String {
+pub(crate) fn public_url(url: &Url) -> String {
     let mut url = url.clone();
     // These only fail for URLs without a host, which are rejected earlier.
     let _ = url.set_username("");
@@ -130,12 +131,28 @@ impl Files {
         }
     }
 
-    pub fn load(&self) -> Option<State> {
+    /// Where the data of a stream track is kept until everything is joined.
+    pub fn track(&self, index: usize) -> PathBuf {
+        let mut name = self.target.clone().into_os_string();
+        name.push(format!(".okmp4.track{}", index + 1));
+        PathBuf::from(name)
+    }
+
+    /// The link of the unfinished download, whatever its kind.
+    pub fn saved_url(&self) -> Option<String> {
+        #[derive(Deserialize)]
+        struct Any {
+            url: String,
+        }
+        self.load::<Any>().map(|s| s.url)
+    }
+
+    pub fn load<T: DeserializeOwned>(&self) -> Option<T> {
         serde_json::from_slice(&fs::read(&self.state).ok()?).ok()
     }
 
     /// Replaces the saved state atomically.
-    pub fn save(&self, state: &State) -> Result<(), Error> {
+    pub fn save<T: Serialize>(&self, state: &T) -> Result<(), Error> {
         let mut tmp = self.state.clone().into_os_string();
         tmp.push(".tmp");
         let tmp = PathBuf::from(tmp);

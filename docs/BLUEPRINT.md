@@ -130,7 +130,7 @@ Reglas de la descarga automática:
 | Necesidad | Elección |
 |---|---|
 | Async y HTTP | tokio, reqwest con rustls |
-| Manifiestos | m3u8-rs, dash-mpd |
+| Manifiestos | m3u8-rs para HLS; lector propio sobre roxmltree para DASH |
 | HTML | scraper |
 | CLI y progreso | clap, indicatif |
 | Errores y logs | thiserror, anyhow, tracing |

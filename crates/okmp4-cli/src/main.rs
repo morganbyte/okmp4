@@ -10,6 +10,7 @@ macro_rules! say {
 }
 
 mod args;
+mod list;
 mod ui;
 
 use std::io::Write;
@@ -18,7 +19,7 @@ use std::time::Instant;
 
 use clap::Parser;
 use indicatif::HumanBytes;
-use okmp4_core::{Error, Options, download};
+use okmp4_core::{Error, Options, Preferences, download};
 use tokio_util::sync::CancellationToken;
 
 use crate::args::Args;
@@ -46,8 +47,23 @@ async fn main() -> ExitCode {
         output: args.output,
         connections: args.connections.into(),
         force: args.force,
+        preferences: Preferences {
+            max: args.max,
+            compat: args.compat,
+        },
+        auto_install: !args.no_auto_install,
         ..Options::default()
     };
+    if args.list {
+        let result = okmp4_core::list(&args.src, &options, &cancel, |event| ui.handle(event)).await;
+        return match result {
+            Ok(listing) => {
+                let _ = write!(std::io::stdout(), "{}", list::render(&listing));
+                ExitCode::SUCCESS
+            }
+            Err(error) => fail(&error),
+        };
+    }
     let started = Instant::now();
     let result = download(&args.src, &options, &cancel, |event| ui.handle(event)).await;
     ui.finish();
@@ -60,14 +76,16 @@ async fn main() -> ExitCode {
             let _ = writeln!(std::io::stdout(), "{}", done.path.display());
             ExitCode::SUCCESS
         }
-        Err(error) => {
-            say!("error: {error}");
-            if let Some(hint) = hint(&error) {
-                say!("{hint}");
-            }
-            ExitCode::from(exit_code(&error))
-        }
+        Err(error) => fail(&error),
     }
+}
+
+fn fail(error: &Error) -> ExitCode {
+    say!("error: {error}");
+    if let Some(hint) = hint(error) {
+        say!("{hint}");
+    }
+    ExitCode::from(exit_code(error))
 }
 
 fn exit_code(error: &Error) -> u8 {
@@ -75,6 +93,8 @@ fn exit_code(error: &Error) -> u8 {
         Error::InvalidUrl(_) => 2,
         Error::Status { .. } | Error::Network(_) | Error::Changed => 3,
         Error::Unsupported(_) => 4,
+        Error::Drm => 5,
+        Error::MissingProgram(_) | Error::BadChecksum(_) => 6,
         Error::Cancelled => 130,
         _ => 1,
     }
@@ -93,6 +113,15 @@ fn hint(error: &Error) -> Option<&'static str> {
         }
         Error::PartialConflict(_) => {
             "Use --output to choose another name, or --force to discard the unfinished one."
+        }
+        Error::MissingProgram(_) => {
+            "Install it with your package manager, or let okmp4 do it by omitting --no-auto-install."
+        }
+        Error::BadChecksum(_) => {
+            "Try again. If it keeps failing, install ffmpeg with your package manager."
+        }
+        Error::Joining(_) => {
+            "The downloaded data was kept. Try --compat or an --output ending in .mkv."
         }
         Error::Cancelled => "Run the same command to continue.",
         _ => return None,

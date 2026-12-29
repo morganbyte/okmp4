@@ -9,5 +9,7 @@ Short notes about choices that had real alternatives. Records are not rewritten:
 | [0003](0003-http1-for-parallel-segments.md) | HTTP/1.1 for parallel segments |
 | [0004](0004-split-segments-on-demand.md) | Split segments on demand |
 | [0005](0005-documentation-system.md) | How documentation stays current |
+| [0006](0006-pinned-ffmpeg.md) | Install a fixed version of ffmpeg |
+| [0007](0007-ordered-segments.md) | Append stream segments in order |
 
 Format: context, decision, consequences. Name files `NNNN-short-title.md`.

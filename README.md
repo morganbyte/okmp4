@@ -12,11 +12,22 @@ Keep the single quotes: without them, the shell misreads links that contain `&` 
 - **Resumable.** Run the same command again to continue, even after a crash.
 - **Careful.** Never overwrites a file unless you ask, and never mixes two versions of a remote file.
 
-## Status
+## What it downloads
 
-Early development. okmp4 currently downloads **direct links** to video files: MP4, MOV, WebM, MKV, AVI, FLV, WMV, MPEG, TS and others. It keeps the original format.
+- **Direct links** to video files: MP4, MOV, WebM, MKV, AVI, FLV, WMV, MPEG, TS and others. The file is saved exactly as it is.
+- **HLS and DASH streams**, from the link to their `.m3u8` or `.mpd` manifest. okmp4 takes the best quality and joins picture and sound without re-encoding. The result is an MP4, or an MKV when the codecs do not belong in MP4.
 
-Streaming playlists (HLS and DASH) come next, followed by sites such as YouTube, which will rely on [yt-dlp](https://github.com/yt-dlp/yt-dlp). DRM-protected content is out of scope.
+```bash
+okmp4 --list --src 'https://example.com/master.m3u8'        # see the qualities
+okmp4 --max 1080p --src 'https://example.com/master.m3u8'   # limit the resolution
+okmp4 --compat --src 'https://example.com/master.m3u8'      # prefer H.264 and AAC
+```
+
+Streams need [ffmpeg](https://ffmpeg.org). If you do not have it, okmp4 downloads a copy for itself, verifies it and keeps it in `~/.local/share/okmp4`. Use `--no-auto-install` to prevent it.
+
+Links to web pages, such as YouTube, do not work yet. They are the next step, and will rely on [yt-dlp](https://github.com/yt-dlp/yt-dlp). Live streams and DRM-protected content are out of scope.
+
+This is early software: expect changes.
 
 ## Install
 

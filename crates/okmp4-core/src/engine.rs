@@ -1,317 +1,36 @@
-//! Runs a download from start to finish.
+//! Downloads one file: in parallel when the server supports ranges.
 
 use std::fs::File;
 use std::os::unix::fs::FileExt;
-use std::path::PathBuf;
+use std::path::Path;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
-use reqwest::header::{self, HeaderMap, HeaderValue};
+use reqwest::header::{self, HeaderValue};
 use reqwest::{Client, StatusCode, Url};
 use tokio::task::{JoinHandle, JoinSet, spawn_blocking};
 use tokio::time::{Instant, MissedTickBehavior, interval};
 use tokio_util::sync::CancellationToken;
 
+use crate::failure::{Backoff, Failure};
+use crate::job::Job;
+use crate::pacer::{Pacer, Verdict};
 use crate::plan::{MIN_SPLIT, Missing, Plan};
-use crate::probe::{Remote, content_length, content_range, probe};
+use crate::probe::{Remote, content_length, content_range};
 use crate::state::{Files, Match, State};
-use crate::tuner::Tuner;
 use crate::{Error, Event, Notice};
 
 /// Data held in memory per connection before writing.
 const BUFFER: usize = 256 * 1024;
 /// Slow connections write at least this often, so little is lost if we die.
 const FLUSH_EVERY: Duration = Duration::from_secs(1);
-const TICK: Duration = Duration::from_millis(125);
-const SAVE_EVERY: Duration = Duration::from_secs(5);
-/// Time for new connections to reach full speed before measuring them.
-const WARM_UP: Duration = Duration::from_millis(250);
-const MEASURE: Duration = Duration::from_millis(500);
-const MAX_DELAY: Duration = Duration::from_secs(60);
-
-/// How to download.
-#[derive(Debug, Clone)]
-pub struct Options {
-    /// Destination file, or directory if it exists or ends in `/`. Defaults to
-    /// the current directory with the name given by the server.
-    pub output: Option<PathBuf>,
-    /// Upper bound for parallel connections. The engine may use fewer.
-    pub connections: usize,
-    /// Replace an existing file, or an unfinished download from another link.
-    pub force: bool,
-    /// Consecutive failures without progress before giving up.
-    pub retries: u32,
-    /// Delay before the first retry. It doubles each time.
-    pub retry_delay: Duration,
-    /// Give up on a connection that sends nothing for this long.
-    pub timeout: Duration,
-}
-
-impl Default for Options {
-    fn default() -> Self {
-        Self {
-            output: None,
-            connections: 16,
-            force: false,
-            retries: 8,
-            retry_delay: Duration::from_millis(500),
-            timeout: Duration::from_secs(30),
-        }
-    }
-}
-
-/// A finished download.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Outcome {
-    /// Where the file is.
-    pub path: PathBuf,
-    /// Its size in bytes.
-    pub size: u64,
-}
-
-/// Downloads the video file at `url`.
-///
-/// Dropping the future leaves the last saved state behind, up to a few seconds
-/// old. Cancelling through `cancel` saves the exact progress first.
-///
-/// # Errors
-///
-/// See [`Error`]. After [`Error::Network`] or [`Error::Cancelled`], calling
-/// again with the same arguments resumes the download if the server allows it.
-pub async fn download(
-    url: &str,
-    options: &Options,
-    cancel: &CancellationToken,
-    on_event: impl Fn(Event),
-) -> Result<Outcome, Error> {
-    let source = Url::parse(url.trim()).map_err(|e| Error::InvalidUrl(e.to_string()))?;
-    if !matches!(source.scheme(), "http" | "https") {
-        return Err(Error::InvalidUrl(format!(
-            "unsupported scheme \"{}\"",
-            source.scheme()
-        )));
-    }
-    let job = Job {
-        client: client(options)?,
-        source,
-        options,
-        cancel,
-        on_event: &on_event,
-    };
-    // A changed file restarts the download. If range requests keep failing the
-    // check, the last attempt does without them.
-    for ranges in [true, true, false] {
-        match job.attempt(ranges).await {
-            Err(Failure::Changed) => on_event(Event::Notice(Notice::Restarted)),
-            Err(Failure::Fatal(e)) => return Err(e),
-            Err(f) => return Err(f.into_error()),
-            Ok(outcome) => return Ok(outcome),
-        }
-    }
-    Err(Error::Changed)
-}
-
-fn client(options: &Options) -> Result<Client, Error> {
-    let mut headers = HeaderMap::new();
-    headers.insert(header::ACCEPT, HeaderValue::from_static("*/*"));
-    // Byte ranges and sizes only make sense on the untransformed file.
-    headers.insert(
-        header::ACCEPT_ENCODING,
-        HeaderValue::from_static("identity"),
-    );
-    Ok(Client::builder()
-        .user_agent(concat!("okmp4/", env!("CARGO_PKG_VERSION")))
-        .default_headers(headers)
-        // HTTP/2 would put every segment on one TCP connection, which defeats
-        // the purpose of opening several. See docs/adr/0003.
-        .http1_only()
-        .connect_timeout(Duration::from_secs(10))
-        .read_timeout(options.timeout)
-        .build()?)
-}
-
-/// Why a transfer stopped, and therefore what to do next.
-#[derive(Debug)]
-enum Failure {
-    /// The server asked us to slow down.
-    Throttled {
-        status: u16,
-        after: Option<Duration>,
-    },
-    Status(u16),
-    Network(String),
-    Changed,
-    Fatal(Error),
-}
-
-impl Failure {
-    fn from_status(status: StatusCode, headers: &HeaderMap) -> Self {
-        match status {
-            StatusCode::TOO_MANY_REQUESTS | StatusCode::SERVICE_UNAVAILABLE => Failure::Throttled {
-                status: status.as_u16(),
-                after: retry_after(headers),
-            },
-            _ => Failure::Status(status.as_u16()),
-        }
-    }
-
-    /// Whether the same request could work later.
-    fn is_transient(&self) -> bool {
-        match self {
-            Failure::Throttled { .. } | Failure::Network(_) => true,
-            Failure::Status(s) => *s >= 500 || *s == 408,
-            Failure::Changed | Failure::Fatal(_) => false,
-        }
-    }
-
-    fn into_error(self) -> Error {
-        match self {
-            Failure::Throttled { status, .. } | Failure::Status(status) => Error::Status { status },
-            Failure::Network(reason) => Error::Network(reason),
-            Failure::Changed => Error::Changed,
-            Failure::Fatal(e) => e,
-        }
-    }
-}
-
-impl From<Error> for Failure {
-    fn from(e: Error) -> Self {
-        Failure::Fatal(e)
-    }
-}
-
-impl From<reqwest::Error> for Failure {
-    fn from(e: reqwest::Error) -> Self {
-        Failure::Network(Error::from(e).to_string().replace("network error: ", ""))
-    }
-}
-
-/// Parses `Retry-After`, in seconds or as a date.
-fn retry_after(headers: &HeaderMap) -> Option<Duration> {
-    let value = headers.get(header::RETRY_AFTER)?.to_str().ok()?.trim();
-    if let Ok(seconds) = value.parse() {
-        return Some(Duration::from_secs(seconds));
-    }
-    let date = httpdate::parse_http_date(value).ok()?;
-    date.duration_since(SystemTime::now()).ok()
-}
-
-/// Counts consecutive failures and spaces out the attempts.
-struct Backoff {
-    failures: u32,
-    retries: u32,
-    base: Duration,
-}
-
-impl Backoff {
-    fn new(options: &Options) -> Self {
-        Self {
-            failures: 0,
-            retries: options.retries,
-            base: options.retry_delay,
-        }
-    }
-
-    /// Returns how long to wait, or `None` when it is time to give up.
-    fn next(&mut self, failure: &Failure) -> Option<Duration> {
-        self.failures += 1;
-        if self.failures > self.retries {
-            return None;
-        }
-        let doubled = self.base * 2u32.saturating_pow(self.failures - 1).min(1 << 10);
-        let asked = match failure {
-            Failure::Throttled { after, .. } => after.unwrap_or_default(),
-            _ => Duration::ZERO,
-        };
-        Some(doubled.max(asked).min(MAX_DELAY))
-    }
-}
-
-struct Job<'a, F> {
-    client: Client,
-    source: Url,
-    options: &'a Options,
-    cancel: &'a CancellationToken,
-    on_event: &'a F,
-}
+pub(crate) const TICK: Duration = Duration::from_millis(125);
+pub(crate) const SAVE_EVERY: Duration = Duration::from_secs(5);
 
 impl<F: Fn(Event)> Job<'_, F> {
-    async fn attempt(&self, ranges: bool) -> Result<Outcome, Failure> {
-        let mut remote = self.probe().await?;
-        remote.ranges &= ranges;
-
-        let files = Files::new(self.target(&remote.name)?);
-        files.check_target(self.options.force)?;
-        let part = files.open_part()?;
-        let size = match remote.total {
-            Some(total) if remote.ranges => self.parallel(&remote, total, &files, part).await?,
-            _ => self.single(&remote, &files, part).await?,
-        };
-        files.finish(self.options.force)?;
-        Ok(Outcome {
-            path: files.target,
-            size,
-        })
-    }
-
-    async fn probe(&self) -> Result<Remote, Failure> {
-        let mut backoff = Backoff::new(self.options);
-        loop {
-            let failure = tokio::select! {
-                () = self.cancel.cancelled() => return Err(Error::Cancelled.into()),
-                r = probe(&self.client, &self.source) => match r {
-                    Ok(remote) => return Ok(remote),
-                    Err(Error::Network(reason)) => Failure::Network(reason),
-                    Err(Error::Status { status }) => Failure::Status(status),
-                    Err(e) => return Err(e.into()),
-                }
-            };
-            let throttled = matches!(failure, Failure::Status(429));
-            if !throttled && !failure.is_transient() {
-                return Err(failure);
-            }
-            self.wait(&mut backoff, failure).await?;
-        }
-    }
-
-    /// Sleeps before a retry, or returns the failure if there are none left.
-    async fn wait(&self, backoff: &mut Backoff, failure: Failure) -> Result<(), Failure> {
-        let Some(delay) = backoff.next(&failure) else {
-            return Err(failure);
-        };
-        self.notify_retry(delay, failure);
-        tokio::select! {
-            () = self.cancel.cancelled() => Err(Error::Cancelled.into()),
-            () = tokio::time::sleep(delay) => Ok(()),
-        }
-    }
-
-    fn notify_retry(&self, delay: Duration, failure: Failure) {
-        (self.on_event)(Event::Notice(Notice::Retrying {
-            delay,
-            reason: failure.into_error().to_string(),
-        }));
-    }
-
-    fn target(&self, name: &str) -> Result<PathBuf, Error> {
-        let Some(output) = &self.options.output else {
-            return Ok(PathBuf::from(name));
-        };
-        let is_dir = output.is_dir() || output.as_os_str().as_encoded_bytes().ends_with(b"/");
-        let target = if is_dir {
-            output.join(name)
-        } else {
-            output.clone()
-        };
-        if let Some(parent) = target.parent() {
-            std::fs::create_dir_all(parent).map_err(Error::io(parent))?;
-        }
-        Ok(target)
-    }
-
     /// Transfer in one go, for servers without range support.
-    async fn single(&self, remote: &Remote, files: &Files, part: File) -> Result<u64, Failure> {
+    pub async fn single(&self, remote: &Remote, files: &Files, part: File) -> Result<u64, Failure> {
         files.discard_state()?;
         let part = Arc::new(part);
         let mut backoff = Backoff::new(self.options);
@@ -365,13 +84,14 @@ impl<F: Fn(Event)> Job<'_, F> {
             }
             if buffer.len() >= BUFFER || chunk.is_none() {
                 let len = buffer.len() as u64;
-                buffer = write(part, files, buffer, written).await?;
+                buffer = write(part, &files.part, buffer, written).await?;
                 written += len;
             }
             if reported.elapsed() >= TICK {
                 reported = Instant::now();
                 (self.on_event)(Event::Progress {
                     downloaded: written,
+                    total: remote.total,
                     connections: 1,
                 });
             }
@@ -382,7 +102,7 @@ impl<F: Fn(Event)> Job<'_, F> {
         if expected.is_some_and(|e| e != written) {
             return Err(Failure::Network("the connection closed early".into()));
         }
-        sync(part, files).await?;
+        sync(part, &files.part).await?;
         Ok(written)
     }
 
@@ -395,15 +115,16 @@ impl<F: Fn(Event)> Job<'_, F> {
         part: &File,
     ) -> Result<(), Error> {
         let mut resume = false;
-        if let Some(saved) = files.load() {
+        let other = files.saved_url().is_some_and(|u| u != state.url);
+        if other && !self.options.force {
+            return Err(Error::PartialConflict(files.target.clone()));
+        }
+        if let Some(saved) = files.load::<State>() {
             let intact = part.metadata().map_err(Error::io(&files.part))?.len() == total;
             match saved.compare(state) {
                 Match::Resume if intact => {
                     state.missing = saved.missing;
                     resume = true;
-                }
-                Match::OtherLink if !self.options.force => {
-                    return Err(Error::PartialConflict(files.target.clone()));
                 }
                 Match::Resume | Match::Stale => {
                     (self.on_event)(Event::Notice(Notice::Restarted));
@@ -421,7 +142,7 @@ impl<F: Fn(Event)> Job<'_, F> {
         Ok(())
     }
 
-    async fn parallel(
+    pub async fn parallel(
         &self,
         remote: &Remote,
         total: u64,
@@ -452,7 +173,7 @@ impl<F: Fn(Event)> Job<'_, F> {
 
         let result = self.coordinate(&shared, &state).await;
         match result {
-            Ok(()) => sync(&shared.part, files).await?,
+            Ok(()) => sync(&shared.part, &files.part).await?,
             // The next attempt starts over with a new state.
             Err(Failure::Changed) => files.discard_state()?,
             Err(_) => save(&shared, state.clone()).await?,
@@ -484,19 +205,15 @@ impl<F: Fn(Event)> Job<'_, F> {
         workers: &mut JoinSet<(usize, bool, Result<(), Failure>)>,
         saving: &mut Option<JoinHandle<Result<(), Error>>>,
     ) -> Result<(), Failure> {
-        let mut tuner = Tuner::new(self.options.connections);
-        shared.plan().spread(tuner.limit());
-        let mut backoff = Backoff::new(self.options);
-        let mut hold_until = Instant::now();
-        let mut meter = Meter::new();
-        let mut received_at_failure = 0;
+        let mut pacer = Pacer::new(self.options);
+        shared.plan().spread(pacer.limit());
         let mut saved = Instant::now();
         let mut tick = interval(TICK);
         tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
 
         loop {
-            if Instant::now() >= hold_until {
-                while workers.len() < tuner.limit() {
+            if !pacer.is_holding() {
+                while workers.len() < pacer.limit() {
                     let Some((id, range)) = shared.plan().take() else {
                         break;
                     };
@@ -504,7 +221,7 @@ impl<F: Fn(Event)> Job<'_, F> {
                 }
             }
             shared.surplus.store(
-                workers.len().saturating_sub(tuner.limit()),
+                workers.len().saturating_sub(pacer.limit()),
                 Ordering::Relaxed,
             );
             if workers.is_empty() && shared.plan().is_complete() {
@@ -517,52 +234,25 @@ impl<F: Fn(Event)> Job<'_, F> {
                     let (id, progressed, result) = joined.expect("workers do not panic");
                     shared.plan().release(id);
                     if progressed {
-                        backoff.failures = 0;
+                        pacer.progressed();
                     }
                     let Err(failure) = result else { continue };
-                    let others = workers.len();
-                    let holding = Instant::now() < hold_until;
                     let received = shared.received.load(Ordering::Relaxed);
-                    // Tells a connection limit from a general outage.
-                    let flowing = received > received_at_failure;
-                    received_at_failure = received;
-                    match &failure {
-                        Failure::Throttled { .. } if !holding => tuner.throttled(others + 1),
-                        Failure::Throttled { .. } => tuner.refused(others),
-                        f if f.is_transient() => {
-                            if !progressed && flowing && others > 0 {
-                                tuner.refused(others);
-                            }
-                        }
-                        // Rejected while others are accepted, such as a 403 for
-                        // opening too many connections.
-                        Failure::Status(_) if others > 0 => tuner.refused(others),
-                        _ => return Err(failure),
+                    match pacer.failed(&failure, progressed, workers.len(), received) {
+                        Verdict::Retry(delay) => self.notify_retry(delay, failure),
+                        Verdict::Wait => {}
+                        Verdict::GiveUp => return Err(failure),
                     }
-                    meter.reset();
-                    // Connections that die together count as one failure.
-                    if holding {
-                        continue;
-                    }
-                    let Some(delay) = backoff.next(&failure) else {
-                        return Err(failure);
-                    };
-                    hold_until = Instant::now() + delay;
-                    self.notify_retry(delay, failure);
                 }
                 _ = tick.tick() => {
                     let downloaded = shared.plan().downloaded();
-                    (self.on_event)(Event::Progress { downloaded, connections: workers.len() });
+                    (self.on_event)(Event::Progress {
+                        downloaded,
+                        total: Some(shared.total),
+                        connections: workers.len(),
+                    });
 
-                    let received = shared.received.load(Ordering::Relaxed);
-                    let full = workers.len() == tuner.limit();
-                    if let Some(speed) = meter.measure(received, full) {
-                        let before = tuner.limit();
-                        tuner.sample(speed);
-                        if tuner.limit() != before {
-                            meter.reset();
-                        }
-                    }
+                    pacer.tick(shared.received.load(Ordering::Relaxed), workers.len());
 
                     if let Some(task) = saving.take_if(|t| t.is_finished()) {
                         task.await.expect("saving does not panic")?;
@@ -572,47 +262,6 @@ impl<F: Fn(Event)> Job<'_, F> {
                         *saving = Some(tokio::spawn(save(shared, state.clone())));
                     }
                 }
-            }
-        }
-    }
-}
-
-/// Measures speed over a window during which conditions did not change.
-struct Meter {
-    since: Instant,
-    start: Option<(Instant, u64)>,
-}
-
-impl Meter {
-    fn new() -> Self {
-        Self {
-            since: Instant::now(),
-            start: None,
-        }
-    }
-
-    fn reset(&mut self) {
-        *self = Self::new();
-    }
-
-    /// `full` tells whether every allowed connection is in use.
-    fn measure(&mut self, received: u64, full: bool) -> Option<f64> {
-        if !full {
-            self.reset();
-            return None;
-        }
-        match self.start {
-            None => {
-                if self.since.elapsed() >= WARM_UP {
-                    self.start = Some((Instant::now(), received));
-                }
-                None
-            }
-            Some((at, _)) if at.elapsed() < MEASURE => None,
-            Some((at, before)) => {
-                let speed = (received - before) as f64 / at.elapsed().as_secs_f64();
-                self.start = Some((Instant::now(), received));
-                Some(speed)
             }
         }
     }
@@ -708,7 +357,7 @@ impl Shared {
             let claim = self.plan().claim(id, buffer.len());
             buffer.truncate(claim.len);
             *progressed |= claim.len > 0;
-            buffer = write(&self.part, &self.files, buffer, claim.offset).await?;
+            buffer = write(&self.part, &self.files.part, buffer, claim.offset).await?;
             flushed = Instant::now();
             if self.plan().commit(id) {
                 return Ok(());
@@ -731,9 +380,9 @@ impl Shared {
 }
 
 /// Writes the buffer at `offset` and returns it empty, to be reused.
-async fn write(
+pub(crate) async fn write(
     part: &Arc<File>,
-    files: &Files,
+    path: &Path,
     mut buffer: Vec<u8>,
     offset: u64,
 ) -> Result<Vec<u8>, Error> {
@@ -745,15 +394,15 @@ async fn write(
     })
     .await
     .expect("writing does not panic")
-    .map_err(Error::io(&files.part))
+    .map_err(Error::io(path))
 }
 
-async fn sync(part: &Arc<File>, files: &Files) -> Result<(), Error> {
+pub(crate) async fn sync(part: &Arc<File>, path: &Path) -> Result<(), Error> {
     let part = part.clone();
     spawn_blocking(move || part.sync_data())
         .await
         .expect("syncing does not panic")
-        .map_err(Error::io(&files.part))
+        .map_err(Error::io(path))
 }
 
 /// Persists progress. The data is synced before the state that vouches for it,
@@ -762,7 +411,7 @@ fn save(shared: &Arc<Shared>, mut state: State) -> impl Future<Output = Result<(
     let shared = shared.clone();
     async move {
         state.missing = shared.plan().missing();
-        sync(&shared.part, &shared.files).await?;
+        sync(&shared.part, &shared.files.part).await?;
         spawn_blocking(move || shared.files.save(&state))
             .await
             .expect("saving does not panic")

@@ -3,23 +3,39 @@
 //! The crate never prints. [`download`] reports what happens through a stream
 //! of [`Event`]s, and the caller decides how to show them.
 //!
-//! The pipeline for one URL is:
+//! `job` finds out what a link is and picks a path:
 //!
-//! 1. `probe` asks the server what the URL is and whether it supports ranges.
-//! 2. `plan` splits the file into segments that workers can share.
-//! 3. `engine` runs the workers, adapts their number and retries failures.
-//! 4. `state` persists progress so that an interrupted download can resume.
+//! - **A file** goes through `engine`, which shares its bytes among several
+//!   connections (`plan`) and saves progress (`state`).
+//! - **A stream** is described by `hls` or `dash` as a list of formats.
+//!   `format` chooses, `segments` downloads the pieces, and `mux` joins them
+//!   with ffmpeg, which `deps` finds or installs.
+//!
+//! In both, `pacer` decides how many connections to use and when to retry.
 
+mod dash;
+mod deps;
 mod engine;
 mod error;
 mod event;
+mod failure;
+mod format;
+mod hls;
+mod job;
+mod listing;
+mod mux;
 mod name;
+mod pacer;
 mod plan;
 mod probe;
+mod segments;
 mod sniff;
 mod state;
+mod stream;
 mod tuner;
 
-pub use engine::{Options, Outcome, download};
 pub use error::Error;
 pub use event::{Event, Notice};
+pub use format::{FormatKind, Preferences};
+pub use job::{Options, Outcome, download, list};
+pub use listing::{Listing, StreamFormat};

@@ -4,8 +4,17 @@ use reqwest::header::{self, HeaderMap};
 use reqwest::{Client, Response, StatusCode, Url};
 
 use crate::Error;
+use crate::failure::Failure;
 use crate::name::file_name;
 use crate::sniff::{Kind, SNIFF_LEN, sniff};
+use crate::stream::Protocol;
+
+/// What a link turned out to be.
+#[derive(Debug, Clone)]
+pub(crate) enum Link {
+    File(Remote),
+    Stream { url: Url, protocol: Protocol },
+}
 
 #[derive(Debug, Clone)]
 pub(crate) struct Remote {
@@ -28,7 +37,7 @@ impl Remote {
     }
 }
 
-pub(crate) async fn probe(client: &Client, url: &Url) -> Result<Remote, Error> {
+pub(crate) async fn probe(client: &Client, url: &Url) -> Result<Link, Failure> {
     let mut response = client
         .get(url.clone())
         .header(header::RANGE, format!("bytes=0-{}", SNIFF_LEN - 1))
@@ -39,9 +48,7 @@ pub(crate) async fn probe(client: &Client, url: &Url) -> Result<Remote, Error> {
     }
     let status = response.status();
     if !status.is_success() {
-        return Err(Error::Status {
-            status: status.as_u16(),
-        });
+        return Err(Failure::from_status(status, response.headers()));
     }
 
     let partial = (status == StatusCode::PARTIAL_CONTENT)
@@ -66,28 +73,32 @@ pub(crate) async fn probe(client: &Client, url: &Url) -> Result<Remote, Error> {
     let head = read_head(response).await?;
     let extension = match sniff(&head, content_type.as_deref()) {
         Kind::Media(extension) => extension,
-        Kind::Hls | Kind::Dash => {
-            return Err(Error::Unsupported(
-                "this is a streaming playlist (HLS/DASH), which okmp4 cannot download yet",
-            ));
+        Kind::Hls => {
+            let protocol = Protocol::Hls;
+            return Ok(Link::Stream { url, protocol });
+        }
+        Kind::Dash => {
+            let protocol = Protocol::Dash;
+            return Ok(Link::Stream { url, protocol });
         }
         Kind::Html => {
             return Err(Error::Unsupported(
-                "this link is a web page, not a video file; okmp4 only downloads direct links for now",
-            ));
+                "this link is a web page, not a video file; okmp4 needs a direct link for now",
+            )
+            .into());
         }
         Kind::Unknown => {
-            return Err(Error::Unsupported("this link is not a video file"));
+            return Err(Error::Unsupported("this link is not a video").into());
         }
     };
-    Ok(Remote {
+    Ok(Link::File(Remote {
         name: file_name(disposition.as_deref(), &url, extension),
         url,
         total,
         ranges,
         etag,
         last_modified,
-    })
+    }))
 }
 
 async fn read_head(mut response: Response) -> Result<Vec<u8>, Error> {

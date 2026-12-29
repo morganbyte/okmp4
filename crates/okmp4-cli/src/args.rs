@@ -10,7 +10,7 @@ use clap::Parser;
 #[derive(Debug, Parser)]
 #[command(name = "okmp4", version, about, after_long_help = AFTER_HELP)]
 pub(crate) struct Args {
-    /// Link to the video file, in single quotes
+    /// Link to the video, in single quotes
     ///
     /// Without quotes, the shell gives "&" and "?" a meaning of their own and
     /// cuts or rejects the link.
@@ -24,6 +24,21 @@ pub(crate) struct Args {
     #[arg(short, long, value_name = "PATH")]
     pub output: Option<PathBuf>,
 
+    /// Highest resolution to download, such as 1080p or 4k
+    ///
+    /// Applies to streams that offer several. By default okmp4 takes the best.
+    /// If everything is larger, it takes the smallest.
+    #[arg(short, long, value_name = "RESOLUTION", value_parser = parse_resolution)]
+    pub max: Option<u32>,
+
+    /// Prefer formats that play anywhere (H.264 and AAC) over quality
+    #[arg(long)]
+    pub compat: bool,
+
+    /// Show the available formats without downloading
+    #[arg(short, long)]
+    pub list: bool,
+
     /// Maximum number of parallel connections
     ///
     /// okmp4 starts with up to 8 and only opens more while that makes the download
@@ -36,13 +51,35 @@ pub(crate) struct Args {
     #[arg(short, long)]
     pub force: bool,
 
+    /// Do not download ffmpeg when it is needed and missing
+    #[arg(long)]
+    pub no_auto_install: bool,
+
     /// Show nothing but errors and the final path
     #[arg(short, long)]
     pub quiet: bool,
 }
 
+fn parse_resolution(text: &str) -> Result<u32, String> {
+    let text = text.trim().to_ascii_lowercase();
+    match text.as_str() {
+        "8k" => return Ok(4320),
+        "4k" => return Ok(2160),
+        "2k" => return Ok(1440),
+        _ => {}
+    }
+    let digits = text.strip_suffix('p').unwrap_or(&text);
+    match digits.parse() {
+        Ok(n) if n > 0 => Ok(n),
+        _ => Err("expected something like 1080p, 720 or 4k".into()),
+    }
+}
+
 const AFTER_HELP: &str = "\
 Interrupted downloads resume by running the same command again.
+
+Streams (HLS and DASH) need ffmpeg. If it is not installed, okmp4 downloads a
+copy for itself to ~/.local/share/okmp4 and checks that it is authentic.
 
 The path of the finished file is printed to standard output. Everything else
 goes to standard error.
@@ -53,6 +90,8 @@ Exit codes:
   2    Wrong usage, including invalid links
   3    Network or server error
   4    The link is not something okmp4 can download
+  5    The video is protected with DRM
+  6    A needed program is missing or could not be verified
   130  Interrupted with Ctrl+C";
 
 #[cfg(test)]
@@ -64,6 +103,14 @@ mod tests {
     #[test]
     fn definition_is_valid() {
         Args::command().debug_assert();
+    }
+
+    #[test]
+    fn resolutions() {
+        assert_eq!(parse_resolution("1080p"), Ok(1080));
+        assert_eq!(parse_resolution("720"), Ok(720));
+        assert_eq!(parse_resolution("4K"), Ok(2160));
+        assert!(parse_resolution("big").is_err() && parse_resolution("0").is_err());
     }
 
     /// Run with `UPDATE_DOCS=1` to regenerate the file.

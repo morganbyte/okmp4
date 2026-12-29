@@ -305,7 +305,6 @@ async fn rejects_what_is_not_a_video() {
     let dir = tempfile::tempdir().unwrap();
     for (body, kind) in [
         ("<!doctype html><html>", "text/html"),
-        ("#EXTM3U\n#EXT-X-VERSION:3", "text/plain"),
         ("PK\x03\x04", "application/zip"),
     ] {
         let mut b = Behavior::new(body.into());

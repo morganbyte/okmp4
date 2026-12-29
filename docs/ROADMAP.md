@@ -15,11 +15,11 @@ Cada hito termina en algo usable y no se pasa al siguiente sin cumplir su criter
 
 ## v0.2: streaming
 
-- [ ] Gestor de dependencias con verificación, empezando por ffmpeg
-- [ ] HLS y DASH, incluido HLS con AES-128 estándar
-- [ ] Selector de calidad: `--max`, `--compat`, `--list`
-- [ ] Unión de audio y video sin recodificar
-- [ ] Detección de DRM con error claro
+- [x] Gestor de dependencias con verificación, empezando por ffmpeg
+- [x] HLS y DASH, incluido HLS con AES-128 estándar
+- [x] Selector de calidad: `--max`, `--compat`, `--list`
+- [x] Unión de audio y video sin recodificar
+- [x] Detección de DRM con error claro
 
 **Cierre:** un stream HLS y uno DASH de prueba se descargan en su mejor calidad, con audio sincronizado, en un sistema sin ffmpeg previo.
 

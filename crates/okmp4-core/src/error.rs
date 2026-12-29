@@ -22,6 +22,18 @@ pub enum Error {
     /// The link is reachable but is not something this version can download.
     #[error("{0}")]
     Unsupported(&'static str),
+    /// The video is encrypted with DRM.
+    #[error("this video is protected with DRM, which okmp4 does not support")]
+    Drm,
+    /// A program is needed, and installing it is not possible or not allowed.
+    #[error("{0} is needed to download this video, and it is not installed")]
+    MissingProgram(&'static str),
+    /// A downloaded program is not the expected one. It was not installed.
+    #[error("the downloaded {0} does not match its checksum, so it was discarded")]
+    BadChecksum(&'static str),
+    /// ffmpeg could not produce the final file.
+    #[error("ffmpeg could not join the video: {0}")]
+    Joining(String),
     /// The destination already exists and overwriting was not requested.
     #[error("{} already exists", .0.display())]
     AlreadyExists(PathBuf),

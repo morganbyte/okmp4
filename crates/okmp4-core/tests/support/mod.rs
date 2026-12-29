@@ -2,6 +2,7 @@
 
 #![allow(dead_code, missing_docs)]
 
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -12,6 +13,8 @@ use tokio::net::{TcpListener, TcpStream};
 #[derive(Clone)]
 pub struct Behavior {
     pub body: Arc<Vec<u8>>,
+    /// Serve the files of this directory instead of `body`.
+    pub directory: Option<PathBuf>,
     pub ranges: bool,
     pub etag: Option<String>,
     pub content_type: &'static str,
@@ -35,6 +38,7 @@ impl Behavior {
     pub fn new(body: Vec<u8>) -> Self {
         Self {
             body: Arc::new(body),
+            directory: None,
             ranges: true,
             etag: Some("\"v1\"".into()),
             content_type: "video/mp4",
@@ -136,7 +140,16 @@ async fn serve(
             continue;
         }
 
-        let b = behavior.lock().unwrap().clone();
+        let mut b = behavior.lock().unwrap().clone();
+        if let Some(directory) = &b.directory {
+            let name = path.split('?').next().unwrap().trim_start_matches('/');
+            let Ok(body) = std::fs::read(directory.join(name)) else {
+                let reply = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n";
+                socket.write_all(reply.as_bytes()).await?;
+                continue;
+            };
+            b.body = Arc::new(body);
+        }
         let total = b.body.len();
         let range = header("range").filter(|_| b.ranges).and_then(|r| {
             let (start, end) = r.strip_prefix("bytes=")?.split_once('-')?;
