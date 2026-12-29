@@ -11,3 +11,4 @@ Versions follow [Semantic Versioning](https://semver.org).
 - Download HLS and DASH streams, with --max, --compat and --list to choose the quality
 - Choose the quality from a menu, with an audio only option
 - Find and download the videos of a web page, with a menu when there are several
+- Group the qualities of a video in a page and set previews aside
