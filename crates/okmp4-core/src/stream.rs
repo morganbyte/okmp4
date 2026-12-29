@@ -70,6 +70,7 @@ impl<F: Fn(Event)> Job<'_, F> {
         };
         let files = Files::new(self.target(&format!("{name}.{extension}"))?);
         files.check_target(self.options.force)?;
+        self.check_server(&files)?;
         let container = Container::for_path(&files.target)
             .or(Container::for_path(Path::new(extension)))
             .unwrap_or(Container::Matroska);

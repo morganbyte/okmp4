@@ -194,7 +194,10 @@ impl<F: Fn(Event)> Job<'_, F> {
         files: &Files,
     ) -> Result<Vec<Output>, Error> {
         let saved_url = files.saved_url();
-        if saved_url.as_ref().is_some_and(|u| *u != state.url) && !self.options.force {
+        if saved_url.as_ref().is_some_and(|u| *u != state.url)
+            && !self.options.force
+            && !self.restart
+        {
             return Err(Error::PartialConflict(files.target.clone()));
         }
         let mut outputs = Vec::new();

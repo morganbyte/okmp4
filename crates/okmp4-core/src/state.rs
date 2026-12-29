@@ -86,6 +86,22 @@ pub(crate) fn public_url(url: &Url) -> String {
     url.into()
 }
 
+/// Whether two addresses only differ in the server, within the same site.
+/// Many sites choose one at random on each visit.
+pub(crate) fn is_mirror(a: &str, b: &str) -> bool {
+    let (Ok(a), Ok(b)) = (Url::parse(a), Url::parse(b)) else {
+        return false;
+    };
+    let site = |url: &Url| match url.domain() {
+        Some(domain) => {
+            let labels: Vec<&str> = domain.rsplit('.').take(2).collect();
+            Some(labels.join("."))
+        }
+        None => url.host_str().map(str::to_owned),
+    };
+    a != b && a.path() == b.path() && site(&a) == site(&b)
+}
+
 /// Paths of one download.
 #[derive(Debug, Clone)]
 pub(crate) struct Files {
@@ -206,6 +222,15 @@ mod tests {
             name: "a.mp4".into(),
         };
         State::new(&url, &remote, 10)
+    }
+
+    #[test]
+    fn recognizes_mirrors() {
+        let a = "https://ev-h.cdn.io/v/1.mp4";
+        assert!(is_mirror(a, "https://hv-h.cdn.io/v/1.mp4"));
+        assert!(!is_mirror(a, a));
+        assert!(!is_mirror(a, "https://hv-h.cdn.io/v/2.mp4"));
+        assert!(!is_mirror(a, "https://ev-h.other.io/v/1.mp4"));
     }
 
     #[test]

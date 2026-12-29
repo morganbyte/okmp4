@@ -116,7 +116,7 @@ impl<F: Fn(Event)> Job<'_, F> {
     ) -> Result<(), Error> {
         let mut resume = false;
         let other = files.saved_url().is_some_and(|u| u != state.url);
-        if other && !self.options.force {
+        if other && !self.options.force && !self.restart {
             return Err(Error::PartialConflict(files.target.clone()));
         }
         if let Some(saved) = files.load::<State>() {

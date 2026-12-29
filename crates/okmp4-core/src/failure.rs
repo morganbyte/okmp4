@@ -20,6 +20,9 @@ pub(crate) enum Failure {
     Status(u16),
     Network(String),
     Changed,
+    /// There is an unfinished download of this video from another server, at
+    /// the address given.
+    Elsewhere(String),
     Fatal(Error),
 }
 
@@ -39,7 +42,7 @@ impl Failure {
         match self {
             Failure::Throttled { .. } | Failure::Network(_) => true,
             Failure::Status(s) => *s >= 500 || *s == 408,
-            Failure::Changed | Failure::Fatal(_) => false,
+            Failure::Changed | Failure::Elsewhere(_) | Failure::Fatal(_) => false,
         }
     }
 
@@ -47,7 +50,7 @@ impl Failure {
         match self {
             Failure::Throttled { status, .. } | Failure::Status(status) => Error::Status { status },
             Failure::Network(reason) => Error::Network(reason),
-            Failure::Changed => Error::Changed,
+            Failure::Changed | Failure::Elsewhere(_) => Error::Changed,
             Failure::Fatal(e) => e,
         }
     }

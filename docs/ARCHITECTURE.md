@@ -51,7 +51,9 @@ Content wins over `Content-Type`, because servers often mislabel videos. HLS and
 
 `search` then probes up to 40 of them, 6 at a time, and keeps the ones that are really videos. If none is, it repeats the process with the frames of the page, up to two levels deep.
 
-Temporary failures are tried up to three times, so that a busy server does not make options come and go.
+Temporary failures are tried up to three times, so that a busy server does not make options come and go. Once the main video is known, the others get one more second.
+
+Some sites pick a server at random on each visit, and each one may cut the video in different pieces. To resume, okmp4 visits the page again, up to ten times, until it gets the server where the download began. If that fails, it starts over and says so.
 
 `version` recognizes links to the same video in different qualities, because sites tend to write the quality in the address: `1080P_8000K_12345.mp4` and `720P_4000K_12345.mp4` only differ in that. The video with the most versions is taken as the main one, and the rest are usually previews of related videos. The menu then offers the qualities of the main video, and leaves the others behind one last option. If no video stands out, as in a gallery, the menu lists them all.
 

@@ -13,7 +13,7 @@ use crate::link::VideoLink;
 use crate::name::{stream_name, title_stem};
 use crate::probe::{Link, Remote, probe};
 use crate::search::name_for;
-use crate::state::Files;
+use crate::state::{Files, is_mirror, public_url};
 use crate::{Error, Event, Listing, Notice, StreamFormat};
 
 /// How to download.
@@ -126,12 +126,17 @@ fn client(options: &Options, link: &VideoLink) -> Result<Client, Error> {
         .build()?)
 }
 
+/// With two servers, this misses the right one once in a thousand times.
+const MAX_VISITS: usize = 10;
+
 pub(crate) struct Job<'a, F> {
     pub client: Client,
     pub link: VideoLink,
     pub options: &'a Options,
     pub cancel: &'a CancellationToken,
     pub on_event: &'a F,
+    /// Discard an unfinished download of this video from another server.
+    pub restart: bool,
 }
 
 impl<'a, F: Fn(Event)> Job<'a, F> {
@@ -147,6 +152,7 @@ impl<'a, F: Fn(Event)> Job<'a, F> {
             options,
             cancel,
             on_event,
+            restart: false,
         })
     }
 
@@ -167,6 +173,52 @@ impl<'a, F: Fn(Event)> Job<'a, F> {
     }
 
     async fn media(&self, first: Link) -> Result<Outcome, Failure> {
+        match self.attempt(first).await {
+            Err(Failure::Elsewhere(saved)) => {
+                let job = self.go_back_to(&saved).await?;
+                job.attempt(job.find().await?).await
+            }
+            result => result,
+        }
+    }
+
+    /// Asks the page for links until one points to the server where the
+    /// unfinished download began. Others may cut the video in different pieces,
+    /// so the only alternative is to start over.
+    async fn go_back_to(&self, saved: &str) -> Result<Self, Failure> {
+        for _ in 0..MAX_VISITS {
+            let Some(url) = self.new_link(saved).await? else {
+                continue;
+            };
+            return Ok(self.for_link(&VideoLink {
+                url,
+                ..self.link.clone()
+            })?);
+        }
+        Ok(Self {
+            restart: true,
+            ..self.for_link(&self.link)?
+        })
+    }
+
+    /// Fails if there is progress that this link cannot continue, but another
+    /// one from the same page could.
+    pub fn check_server(&self, files: &Files) -> Result<(), Failure> {
+        let own = public_url(&self.link.url);
+        match files.saved_url() {
+            Some(saved)
+                if self.link.page.is_some()
+                    && !self.restart
+                    && !self.options.force
+                    && is_mirror(&saved, &own) =>
+            {
+                Err(Failure::Elsewhere(saved))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    async fn attempt(&self, first: Link) -> Result<Outcome, Failure> {
         let mut first = Some(first);
         // A changed file restarts the download. If range requests keep failing
         // the check, the last attempt does without them.
@@ -233,6 +285,7 @@ impl<'a, F: Fn(Event)> Job<'a, F> {
         remote.ranges &= ranges;
         let files = Files::new(self.target(&name_for(&self.link, &remote.name))?);
         files.check_target(self.options.force)?;
+        self.check_server(&files)?;
         let part = files.open_part()?;
         let size = match remote.total {
             Some(total) if remote.ranges => self.parallel(&remote, total, &files, part).await?,

@@ -3,9 +3,10 @@
 mod support;
 
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use okmp4_core::{Error, Listing, Options, PageVideo, download, list};
+use okmp4_core::{Error, Event, Listing, Options, PageVideo, download, list};
 use support::{Behavior, Server, video};
 use tempfile::TempDir;
 use tokio_util::sync::CancellationToken;
@@ -98,6 +99,62 @@ async fn insists_when_the_server_is_busy() {
     server.behavior.lock().unwrap().rejections = 2;
     let found = videos(&server.url("/page")).await.unwrap();
     assert_eq!(found.len(), 1);
+}
+
+/// Starts a download from one server and continues when the page prefers
+/// another. Returns how much was resumed.
+async fn continue_with(page: impl Fn(&str, &str) -> String) -> u64 {
+    let (dir, first) = setup(&[]).await;
+    first.change(|b| b.rate = Some(1_000_000));
+    let behavior = first.behavior.lock().unwrap().clone();
+    let second = Server::start(Behavior {
+        rate: None,
+        ..behavior
+    })
+    .await;
+    let (a, b) = (first.url("/large.mp4"), second.url("/large.mp4"));
+    let write = |body: String| {
+        let text = format!("<!doctype html><title>Clip</title>{body}");
+        std::fs::write(dir.path().join("page"), text).unwrap();
+    };
+    write(format!("<video src='{a}?s=1'></video>"));
+
+    let out = tempfile::tempdir().unwrap();
+    let options = options(out.path());
+    let link = first.url("/page").parse().unwrap();
+    let cancel = CancellationToken::new();
+    let stopped = download(&link, &options, &cancel, |e| {
+        if matches!(e, Event::Progress { downloaded, .. } if downloaded > 500_000) {
+            cancel.cancel();
+        }
+    });
+    assert!(matches!(stopped.await, Err(Error::Cancelled)));
+
+    first.change(|b| b.rate = None);
+    write(page(&a, &b));
+    let resumed = AtomicU64::new(0);
+    let cancel = CancellationToken::new();
+    let done = download(&link, &options, &cancel, |e| {
+        if let Event::Started { resumed: r, .. } = e {
+            resumed.store(r, Ordering::Relaxed);
+        }
+    });
+    let done = done.await.unwrap();
+    let expected = std::fs::read(dir.path().join("large.mp4")).unwrap();
+    assert!(std::fs::read(&done.path).unwrap() == expected);
+    resumed.into_inner()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn resumes_from_the_server_where_it_began() {
+    let both = |a: &str, b: &str| format!("<video src='{b}'><source src='{a}?s=2'></video>");
+    assert!(continue_with(both).await >= 500_000);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn starts_over_if_the_first_server_is_gone() {
+    let other = |_: &str, b: &str| format!("<video src='{b}'></video>");
+    assert_eq!(continue_with(other).await, 0);
 }
 
 #[tokio::test(flavor = "multi_thread")]

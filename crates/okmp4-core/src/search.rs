@@ -7,6 +7,7 @@ use std::time::Duration;
 use reqwest::{Client, Url};
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
+use tokio::time::Instant;
 
 use crate::failure::Failure;
 use crate::job::Job;
@@ -22,6 +23,8 @@ const MAX_PAGE: u64 = 16 * 1024 * 1024;
 /// A player inside a player inside the page.
 const MAX_DEPTH: usize = 2;
 const CHECKS_AT_ONCE: usize = 6;
+/// How long to wait for other videos once the main one is known.
+const GRACE: Duration = Duration::from_secs(1);
 const CHECK_ATTEMPTS: u32 = 3;
 const CHECK_PAUSE: Duration = Duration::from_millis(500);
 const CHECK_TIMEOUT: Duration = Duration::from_secs(12);
@@ -143,6 +146,16 @@ impl<F: Fn(Event)> Job<'_, F> {
         Ok((page, address))
     }
 
+    /// Visits again the page of this link, and looks for the one to `address`.
+    pub async fn new_link(&self, address: &str) -> Result<Option<Url>, Failure> {
+        let Some(page) = &self.link.page else {
+            return Ok(None);
+        };
+        let (page, _) = self.for_link(page)?.read_page(&page.url).await?;
+        let mut urls = page.candidates.into_iter().map(|c| c.url);
+        Ok(urls.find(|url| public_url(url) == address))
+    }
+
     /// Asks the servers which candidates are real.
     async fn check(
         &self,
@@ -156,7 +169,15 @@ impl<F: Fn(Event)> Job<'_, F> {
         let grouping = group(&candidates);
         let permits = Arc::new(Semaphore::new(CHECKS_AT_ONCE));
         let mut checks = JoinSet::new();
-        for (order, candidate) in candidates.into_iter().enumerate() {
+        let mut candidates: Vec<_> = candidates.into_iter().enumerate().collect();
+        // The main video goes first, because the rest may not be waited for.
+        candidates.sort_by_key(|(order, _)| grouping.main != Some(grouping.videos[*order]));
+        let mut pending = grouping
+            .videos
+            .iter()
+            .filter(|v| grouping.main == Some(**v))
+            .count();
+        for (order, candidate) in candidates {
             let title = candidate.title.as_deref().or(page_title);
             let stem = stream_name(&candidate.url);
             let video = grouping.videos[order];
@@ -174,7 +195,7 @@ impl<F: Fn(Event)> Job<'_, F> {
             let link = parent.found(candidate.url, address, name);
             let client = self.for_link(&link)?.client;
             let permits = permits.clone();
-            checks.spawn(async move {
+            let check = async move {
                 let _permit = permits.acquire().await.expect("never closed");
                 let result = answer(&client, &link.url).await?;
                 let (name, size, stream) = match result {
@@ -198,12 +219,39 @@ impl<F: Fn(Event)> Job<'_, F> {
                     selected: false,
                 };
                 Some((order, Checked { kbps, video }))
-            });
+            };
+            checks.spawn(async move { (main, check.await) });
         }
-        let results = tokio::select! {
-            () = self.cancel.cancelled() => return Err(Error::Cancelled.into()),
-            results = checks.join_all() => results,
-        };
+
+        let mut results = Vec::new();
+        let mut deadline = None;
+        loop {
+            let too_late = async {
+                match deadline {
+                    Some(deadline) => tokio::time::sleep_until(deadline).await,
+                    None => std::future::pending().await,
+                }
+            };
+            let (main, result) = tokio::select! {
+                () = self.cancel.cancelled() => return Err(Error::Cancelled.into()),
+                () = too_late => break,
+                next = checks.join_next() => match next {
+                    Some(result) => result.expect("checks do not panic"),
+                    None => break,
+                },
+            };
+            pending -= usize::from(main);
+            results.push(result);
+            let has_main = || {
+                results
+                    .iter()
+                    .flatten()
+                    .any(|(_, c): &(_, Checked)| c.video.main)
+            };
+            if main && pending == 0 && has_main() {
+                deadline = Some(Instant::now() + GRACE);
+            }
+        }
         let mut found: Vec<_> = results.into_iter().flatten().collect();
         found.sort_by_key(|(order, _)| *order);
 
