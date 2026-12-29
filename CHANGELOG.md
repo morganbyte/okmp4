@@ -8,3 +8,4 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 - Download direct video links in parallel, with automatic resume
 - Take the link through --src
+- Download HLS and DASH streams, with --max, --compat and --list to choose the quality
