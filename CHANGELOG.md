@@ -7,3 +7,4 @@ Versions follow [Semantic Versioning](https://semver.org).
 ### Added
 
 - Download direct video links in parallel, with automatic resume
+- Take the link through --src
