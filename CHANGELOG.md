@@ -12,3 +12,7 @@ Versions follow [Semantic Versioning](https://semver.org).
 - Choose the quality from a menu, with an audio only option
 - Find and download the videos of a web page, with a menu when there are several
 - Group the qualities of a video in a page and set previews aside
+
+### Fixed
+
+- Resume videos from sites that change server on each visit, and search pages faster
