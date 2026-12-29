@@ -10,8 +10,12 @@ use clap::Parser;
 #[derive(Debug, Parser)]
 #[command(name = "okmp4", version, about, after_long_help = AFTER_HELP)]
 pub(crate) struct Args {
-    /// Link to the video file
-    pub url: String,
+    /// Link to the video file, in single quotes
+    ///
+    /// Without quotes, the shell gives "&" and "?" a meaning of their own and
+    /// cuts or rejects the link.
+    #[arg(short, long, value_name = "URL")]
+    pub src: String,
 
     /// Where to save it: a file, or a directory
     ///

@@ -6,7 +6,7 @@ Estado: aprobado el 2026-12-29. Describe el objetivo de v1.0; lo ya implementado
 
 Programa de terminal que descarga video en la mejor calidad disponible con solo pegar un enlace.
 
-    okmp4 <url>
+    okmp4 --src '<url>'
 
 **Promesa:** un comando, cero configuración.
 
@@ -101,13 +101,13 @@ Reglas de la descarga automática:
 
 ## 4. Interfaz
 
-    okmp4 <url>                   mejor calidad
-    okmp4 <url> --max 1080p       limita la resolución
-    okmp4 <url> --audio           solo audio
-    okmp4 <url> --compat          máxima compatibilidad
-    okmp4 <url> -o <ruta>         destino
-    okmp4 <url> --list            muestra calidades sin descargar
-    okmp4 <url> --cookies-from-browser firefox
+    okmp4 --src '<url>'                   mejor calidad
+    okmp4 --src '<url>' --max 1080p       limita la resolución
+    okmp4 --src '<url>' --audio           solo audio
+    okmp4 --src '<url>' --compat          máxima compatibilidad
+    okmp4 --src '<url>' -o <ruta>         destino
+    okmp4 --src '<url>' --list            muestra calidades sin descargar
+    okmp4 --src '<url>' --cookies-from-browser firefox
     okmp4 doctor                  revisa el entorno
     okmp4 update                  actualiza las dependencias propias
 

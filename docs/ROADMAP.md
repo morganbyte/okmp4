@@ -32,7 +32,7 @@ Cada hito termina en algo usable y no se pasa al siguiente sin cumplir su criter
 - [ ] `--audio` y `--cookies-from-browser`
 - [ ] `okmp4 doctor` y `okmp4 update`
 
-**Cierre:** en un Linux limpio, `okmp4 <url>` funciona con una lista acordada de sitios sin instalar nada a mano.
+**Cierre:** en un Linux limpio, `okmp4 --src '<url>'` funciona con una lista acordada de sitios sin instalar nada a mano.
 
 ## v0.4: distribución
 

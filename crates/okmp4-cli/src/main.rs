@@ -49,7 +49,7 @@ async fn main() -> ExitCode {
         ..Options::default()
     };
     let started = Instant::now();
-    let result = download(&args.url, &options, &cancel, |event| ui.handle(event)).await;
+    let result = download(&args.src, &options, &cancel, |event| ui.handle(event)).await;
     ui.finish();
     match result {
         Ok(done) => {

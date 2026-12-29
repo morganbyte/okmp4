@@ -3,8 +3,10 @@
 Paste a link, get the video. A fast, zero-config downloader for the Linux terminal.
 
 ```bash
-okmp4 https://example.com/video.mp4
+okmp4 --src 'https://example.com/video.mp4'
 ```
+
+Keep the single quotes: without them, the shell misreads links that contain `&` or `?`.
 
 - **Parallel.** Opens more connections only while they make the download faster.
 - **Resumable.** Run the same command again to continue, even after a crash.

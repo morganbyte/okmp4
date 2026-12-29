@@ -5,13 +5,14 @@
 ```text
 Paste a link, get the video: a fast, zero-config downloader for the terminal
 
-Usage: okmp4 [OPTIONS] <URL>
-
-Arguments:
-  <URL>
-          Link to the video file
+Usage: okmp4 [OPTIONS] --src <URL>
 
 Options:
+  -s, --src <URL>
+          Link to the video file, in single quotes
+
+          Without quotes, the shell gives "&" and "?" a meaning of their own and cuts or rejects the link.
+
   -o, --output <PATH>
           Where to save it: a file, or a directory
 
