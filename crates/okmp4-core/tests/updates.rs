@@ -9,7 +9,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use okmp4_core::{Error, Event, Notice, Options, Releases, SiteExtractor, download};
+use okmp4_core::{
+    Error, Event, Installed, Notice, Options, Releases, SiteExtractor, Updated, download, inspect,
+    update,
+};
 use support::{Behavior, Server, video};
 use tempfile::TempDir;
 use tokio_util::sync::CancellationToken;
@@ -124,4 +127,31 @@ async fn does_not_update_without_permission() {
     let (result, notices) = run(&options, &server).await;
     assert!(matches!(result, Err(Error::Extraction(_))), "{result:?}");
     assert!(notices.is_empty(), "{notices:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn update_brings_our_copy_up_to_date_once() {
+    let (dir, server) = setup("new").await;
+    let options = options(dir.path(), &server);
+    let cancel = CancellationToken::new();
+    let first = update(&options, &cancel, |_| {}).await.unwrap();
+    assert_eq!(first, Updated::To("2027.01.02".into()));
+    let again = update(&options, &cancel, |_| {}).await.unwrap();
+    assert_eq!(again, Updated::Current("2027.01.02".into()));
+
+    let programs = inspect(&options).await;
+    let found = programs.iter().find(|p| p.name == "yt-dlp").unwrap();
+    // Unless this computer has its own, which then comes first.
+    if !matches!(found.installed, Installed::System(_)) {
+        assert_eq!(found.version.as_deref(), Some("2027.01.02"));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn update_says_why_it_failed() {
+    let (dir, server) = setup("new").await;
+    fs::write(dir.path().join("SHA2-256SUMS.sig"), "nonsense").unwrap();
+    let options = options(dir.path(), &server);
+    let result = update(&options, &CancellationToken::new(), |_| {}).await;
+    assert!(matches!(result, Err(Error::BadSignature(_))), "{result:?}");
 }

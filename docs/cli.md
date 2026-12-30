@@ -6,6 +6,12 @@
 Paste a link, get the video: a fast, zero-config downloader for the terminal
 
 Usage: okmp4 [OPTIONS] --src <URL>
+       okmp4 <COMMAND>
+
+Commands:
+  doctor  Show the programs that okmp4 uses and where they come from
+  update  Update the copy of yt-dlp that okmp4 keeps
+  help    Print this message or the help of the given subcommand(s)
 
 Options:
   -s, --src <URL>

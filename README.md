@@ -17,7 +17,7 @@ Keep the single quotes: without them, the shell misreads links that contain `&` 
 - **Direct links** to video files: MP4, MOV, WebM, MKV, AVI, FLV, WMV, MPEG, TS and others. The file is saved exactly as it is.
 - **HLS and DASH streams**, from the link to their `.m3u8` or `.mpd` manifest. okmp4 takes the best quality and joins picture and sound without re-encoding. The result is an MP4, or an MKV when the codecs do not belong in MP4.
 
-- **YouTube and other sites** that [yt-dlp](https://github.com/yt-dlp/yt-dlp) supports. Finding the video is the work of yt-dlp; okmp4 downloads it. If the site refuses the download, yt-dlp does that too.
+- **YouTube and other sites** that [yt-dlp](https://github.com/yt-dlp/yt-dlp) supports, such as TikTok, Instagram, X or Twitch ([what was tried](docs/SITES.md)). Finding the video is the work of yt-dlp; okmp4 downloads it. If the site refuses the download, yt-dlp does that too.
 - **Web pages** that show a video. For sites that yt-dlp does not know, okmp4 reads the page, and the players embedded in it, and checks which links work. It offers the qualities of the main video, and keeps the other videos of the page in a separate option.
 
 When a stream comes in several qualities, okmp4 asks which one you want:
@@ -56,6 +56,8 @@ Some pages do not work:
 
 This is early software: expect changes.
 
+To see which programs okmp4 uses, run `okmp4 doctor`. `okmp4 update` brings its copy of yt-dlp up to date without waiting for a failure.
+
 ## Install
 
 There are no packages yet. With [Rust](https://rustup.rs) and a C compiler:
@@ -69,6 +71,7 @@ cargo install --path crates/okmp4-cli
 | Document | Content |
 |---|---|
 | [Command reference](docs/cli.md) | Every option and exit code |
+| [Sites](docs/SITES.md) | Popular sites that were tried |
 | [Architecture](docs/ARCHITECTURE.md) | How the engine works |
 | [Benchmarks](docs/BENCHMARKS.md) | Comparison with curl and aria2 |
 | [Decisions](docs/adr/README.md) | Why things are the way they are |

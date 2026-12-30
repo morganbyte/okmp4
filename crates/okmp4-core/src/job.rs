@@ -160,7 +160,7 @@ pub(crate) struct Job<'a, F> {
 }
 
 impl<'a, F: Fn(Event)> Job<'a, F> {
-    fn new(
+    pub fn new(
         link: &VideoLink,
         options: &'a Options,
         cancel: &'a CancellationToken,

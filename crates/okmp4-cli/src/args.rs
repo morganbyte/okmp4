@@ -4,18 +4,37 @@
 
 use std::path::PathBuf;
 
-use clap::Parser;
+use clap::{Parser, Subcommand};
+
+/// What to do instead of downloading.
+#[derive(Debug, Clone, Copy, Subcommand)]
+pub(crate) enum Command {
+    /// Show the programs that okmp4 uses and where they come from
+    Doctor,
+    /// Update the copy of yt-dlp that okmp4 keeps
+    Update,
+}
 
 /// Paste a link, get the video.
 #[derive(Debug, Parser)]
-#[command(name = "okmp4", version, about, after_long_help = AFTER_HELP)]
+#[command(
+    name = "okmp4",
+    version,
+    about,
+    after_long_help = AFTER_HELP,
+    args_conflicts_with_subcommands = true,
+    subcommand_negates_reqs = true
+)]
 pub(crate) struct Args {
     /// Link to the video or to the page that shows it, in single quotes
     ///
     /// Without quotes, the shell gives "&" and "?" a meaning of their own and
     /// cuts or rejects the link.
-    #[arg(short, long, value_name = "URL")]
-    pub src: String,
+    #[arg(short, long, value_name = "URL", required = true)]
+    pub src: Option<String>,
+
+    #[command(subcommand)]
+    pub command: Option<Command>,
 
     /// Where to save it: a file, or a directory
     ///

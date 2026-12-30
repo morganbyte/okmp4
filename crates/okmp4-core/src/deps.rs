@@ -12,6 +12,7 @@ use tokio::task::spawn_blocking;
 
 use crate::failure::Failure;
 use crate::job::Job;
+use crate::maintenance::Installed;
 use crate::{Error, Event};
 
 /// How a program is published.
@@ -105,7 +106,7 @@ const DENO: Option<Release> = if cfg!(all(target_os = "linux", target_arch = "x8
 const MAX_SIZE: u64 = 500 * 1024 * 1024;
 
 /// Where okmp4 keeps the programs it downloads.
-fn default_dir() -> Option<PathBuf> {
+pub(crate) fn default_dir() -> Option<PathBuf> {
     let data = env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
@@ -123,6 +124,39 @@ pub(crate) fn in_path(name: &str) -> Option<PathBuf> {
         .find(|p| p.is_absolute() && is_executable(p))
 }
 
+/// Where the program that okmp4 would use is, without downloading anything.
+pub(crate) fn find(name: &str, dir: Option<&Path>) -> Installed {
+    if let Some(path) = in_path(name) {
+        return Installed::System(path);
+    }
+    let release = match name {
+        "ffmpeg" => FFMPEG,
+        "yt-dlp" => YTDLP,
+        _ => DENO,
+    };
+    let Some((release, dir)) = release.zip(dir) else {
+        return Installed::Unavailable;
+    };
+    let own = if name == "yt-dlp" {
+        newest_ytdlp(dir)
+    } else {
+        Some(dir.join(release.file_name)).filter(|p| is_executable(p))
+    };
+    own.map_or(Installed::Missing, Installed::Own)
+}
+
+/// The newest copy of yt-dlp that is not older than the one of okmp4.
+fn newest_ytdlp(dir: &Path) -> Option<PathBuf> {
+    let pinned = YTDLP.and_then(|r| version_of(Path::new(r.file_name)));
+    fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .filter_map(|e| Some((version_of(&e.path())?, e.path())))
+        .filter(|(v, path)| Some(v) >= pinned.as_ref() && is_executable(path))
+        .max()
+        .map(|(_, path)| path)
+}
+
 impl<F: Fn(Event)> Job<'_, F> {
     pub async fn ffmpeg(&self) -> Result<PathBuf, Failure> {
         self.program("ffmpeg", FFMPEG).await
@@ -131,18 +165,8 @@ impl<F: Fn(Event)> Job<'_, F> {
     /// Our copy of yt-dlp: the newest that was installed or updated, or else
     /// the version that comes with okmp4.
     pub async fn own_ytdlp(&self) -> Result<PathBuf, Failure> {
-        let dir = self.programs_dir();
-        let pinned = YTDLP.and_then(|r| version_of(Path::new(r.file_name)));
-        let entries = dir.and_then(|d| fs::read_dir(d).ok());
-        let newest = entries
-            .into_iter()
-            .flatten()
-            .flatten()
-            .filter_map(|e| Some((version_of(&e.path())?, e.path())))
-            .filter(|(v, path)| Some(v) >= pinned.as_ref() && is_executable(path))
-            .max();
-        match newest {
-            Some((_, path)) => Ok(path),
+        match self.programs_dir().and_then(|dir| newest_ytdlp(&dir)) {
+            Some(path) => Ok(path),
             None => self.copy("yt-dlp", YTDLP).await,
         }
     }

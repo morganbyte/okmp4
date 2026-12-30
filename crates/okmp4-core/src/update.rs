@@ -113,7 +113,7 @@ impl<F: Fn(Event)> Job<'_, F> {
         }
     }
 
-    async fn install_newer(
+    pub async fn install_newer(
         &self,
         releases: &Releases,
         current: &Path,

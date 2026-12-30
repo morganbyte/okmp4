@@ -12,6 +12,7 @@ macro_rules! say {
 mod args;
 mod list;
 mod menu;
+mod tools;
 mod ui;
 
 use std::io::Write;
@@ -23,7 +24,7 @@ use indicatif::HumanBytes;
 use okmp4_core::{Error, Listing, Options, Preferences, VideoLink, download, list as look_up};
 use tokio_util::sync::CancellationToken;
 
-use crate::args::Args;
+use crate::args::{Args, Command};
 use crate::ui::Ui;
 
 #[tokio::main]
@@ -44,6 +45,11 @@ async fn main() -> ExitCode {
     });
 
     let ui = Ui::new(args.quiet);
+    match args.command {
+        Some(Command::Doctor) => return tools::doctor().await,
+        Some(Command::Update) => return tools::update(&cancel, &ui).await,
+        None => {}
+    }
     let mut options = Options {
         output: args.output,
         connections: args.connections.into(),
@@ -57,7 +63,8 @@ async fn main() -> ExitCode {
         auto_install: !args.no_auto_install,
         ..Options::default()
     };
-    let mut link: VideoLink = match args.src.parse() {
+    let src = args.src.expect("required without a command");
+    let mut link: VideoLink = match src.parse() {
         Ok(link) => link,
         Err(error) => return fail(&error),
     };
