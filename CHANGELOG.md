@@ -7,6 +7,7 @@ Versions follow [Semantic Versioning](https://semver.org).
 ### Added
 
 - Install with one command, which checks the SHA-256 of what it downloads
+- Complete commands and options with Tab in bash, zsh and fish, with the completions command
 
 ## 0.3.1 (2026-12-30)
 
