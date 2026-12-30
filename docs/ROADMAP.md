@@ -32,7 +32,7 @@ Cada hito termina en algo usable y no se pasa al siguiente sin cumplir su criter
 - [x] `--audio` y `--cookies-from-browser`
 - [x] `okmp4 doctor` y `okmp4 update`
 
-**Cierre:** en un Linux limpio, `okmp4 --src '<url>'` funciona con una lista acordada de sitios sin instalar nada a mano. La lista son los sitios más populares; los resultados están en [SITES.md](SITES.md).
+**Cierre:** en un Linux limpio, `okmp4 --src '<url>'` funciona con una lista acordada de sitios sin instalar nada a mano. La lista son los sitios más populares; los resultados están en [SITES.md](SITES.md). Cumplido el 2026-12-30, con Vimeo y Reddit como limitaciones conocidas.
 
 ## v0.4: distribución
 

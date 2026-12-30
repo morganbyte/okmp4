@@ -1820,7 +1820,7 @@ dependencies = [
 
 [[package]]
 name = "okmp4"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "clap",
  "dialoguer",
@@ -1832,7 +1832,7 @@ dependencies = [
 
 [[package]]
 name = "okmp4-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "aes",
  "cbc",

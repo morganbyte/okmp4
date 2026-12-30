@@ -52,6 +52,7 @@ Some pages do not work:
 - Pages that block automatic visits, or that require logging in unless you use `--cookies-from-browser`.
 - Sites unknown to yt-dlp that only reveal the video by running scripts.
 - Playlists: one link is one video.
+- Vimeo, for now, and Reddit unless you use `--cookies-from-browser`. See [what was tried](docs/SITES.md).
 - Live streams and content protected with DRM, which are out of scope.
 
 This is early software: expect changes.
@@ -60,7 +61,7 @@ To see which programs okmp4 uses, run `okmp4 doctor`. `okmp4 update` brings its 
 
 ## Install
 
-There are no packages yet. With [Rust](https://rustup.rs) and a C compiler:
+There are no packages yet. okmp4 needs the certificates of the system (`ca-certificates`), which desktop installations have but minimal container images may not. With [Rust](https://rustup.rs) and a C compiler:
 
 ```bash
 cargo install --path crates/okmp4-cli

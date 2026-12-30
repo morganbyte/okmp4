@@ -16,3 +16,7 @@ Popular sites, tried on 2026-12-30 with yt-dlp 2026.12.12, on x86_64 Linux with 
 | Streamable | Works | |
 | Reddit | Needs a session | It asked to log in: use `--cookies-from-browser`, not tried |
 | Vimeo | Does not work | yt-dlp got `403`, or was asked to log in |
+
+## Clean distributions
+
+On the same day, one build of the code of 0.3.0, made before the version number changed, was run in the official container images of Debian (stable), Ubuntu 24.04, Fedora and Arch, downloading from YouTube, SoundCloud and Streamable. All worked. The Debian and Ubuntu images needed `ca-certificates` installed first: without them no connection can be verified.

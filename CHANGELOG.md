@@ -2,19 +2,15 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
-## Unreleased
+## 0.3.0 (2026-12-30)
 
 ### Added
 
-- Download videos from YouTube and other sites with yt-dlp
+- Download videos from YouTube and other sites with yt-dlp, installing it and Deno when they are needed
 - Let yt-dlp download the video when a site refuses it to okmp4
 - Update yt-dlp to signed releases when a site stops working
-- Add --audio and --cookies-from-browser
+- Add --audio to keep only the sound, and --cookies-from-browser for videos that need you to log in
 - Add the doctor and update commands
-
-### Fixed
-
-- Ask yt-dlp about a site that refuses the first request
 
 ## 0.2.0 (2026-12-30)
 
