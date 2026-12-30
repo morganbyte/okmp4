@@ -35,7 +35,7 @@ docker run --rm \
     trap "chown -R $OWNER /build /dist" EXIT
     apk add --quiet --no-cache musl-dev gcc make binutils
     if [ "$TEST" = 1 ]; then
-      apk add --quiet --no-cache ffmpeg
+      apk add --quiet --no-cache ffmpeg bash
       cargo test --workspace --locked -- --include-ignored
     fi
     cargo build --release --locked -p okmp4
