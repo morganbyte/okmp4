@@ -2,6 +2,12 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+### Added
+
+- Download videos from YouTube and other sites with yt-dlp
+
 ## 0.2.0 (2026-12-30)
 
 ### Added
