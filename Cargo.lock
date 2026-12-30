@@ -1826,6 +1826,7 @@ dependencies = [
  "dialoguer",
  "indicatif",
  "okmp4-core",
+ "tempfile",
  "tokio",
  "tokio-util",
 ]

@@ -38,7 +38,7 @@ Cada hito termina en algo usable y no se pasa al siguiente sin cumplir su criter
 
 - [x] Binarios estáticos para x86_64 y aarch64
 - [x] Workflow de release que compile y adjunte los binarios con su SHA-256 a cada tag
-- [ ] Script de instalación con verificación
+- [x] Script de instalación con verificación
 - [ ] Paquete AUR y publicación en crates.io
 - [ ] Pruebas en Arch, Debian/Ubuntu y Fedora
 - [ ] Autocompletado para bash, zsh y fish

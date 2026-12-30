@@ -63,15 +63,15 @@ To see which programs okmp4 uses, run `okmp4 doctor`. `okmp4 update` brings its 
 
 okmp4 needs the certificates of the system (`ca-certificates`), which desktop installations have but minimal container images may not.
 
-[Releases](https://github.com/morganbyte/okmp4/releases) after 0.3.0 include a static binary for x86_64 and aarch64 Linux, and the SHA-256 of each in `SHA256SUMS`. For the latest one:
+On x86_64 or aarch64 Linux, with `curl` or `wget`:
 
 ```bash
-file=okmp4-$(uname -m)-linux.tar.gz
-url=https://github.com/morganbyte/okmp4/releases/latest/download
-curl -fLO "$url/$file" -O "$url/SHA256SUMS"
-sha256sum --check --ignore-missing SHA256SUMS && tar -xzf "$file" okmp4
-install -Dm755 okmp4 ~/.local/bin/okmp4
+curl -fsSL https://raw.githubusercontent.com/morganbyte/okmp4/main/install.sh | sh
 ```
+
+It puts the latest release in `~/.local/bin`, and only if it matches the SHA-256 that the release publishes. That catches a broken download, not a release that someone tampered with ([why](docs/adr/0014-install-script-checks-sha256.md)). `OKMP4_INSTALL_DIR` chooses another directory and `OKMP4_VERSION` another version, set for `sh`: `| OKMP4_VERSION=0.3.1 sh`. To remove okmp4, delete the file, and `~/.local/share/okmp4` for the programs it downloaded.
+
+[Releases](https://github.com/morganbyte/okmp4/releases) after 0.3.0 also have the static binaries, to download by hand.
 
 There are no packages yet. To build it instead, with [Rust](https://rustup.rs) and a C compiler:
 
