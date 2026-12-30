@@ -53,6 +53,8 @@ A web page is tried in this order, and the first to find a video wins:
 
 If the first step fails because yt-dlp is broken or cannot be installed, the page is still searched.
 
+A site may also answer the very first request with `401`, `403` or `429`, before okmp4 knows that it is a page. Then only the first step is tried, and the answer of the server is reported if yt-dlp does not know the site.
+
 yt-dlp only says where the video is. okmp4 reads its answer as a list of formats, chooses with the same rules as for streams, and downloads. A single file with picture and sound goes to the parallel engine; everything else follows the path of streams. From the answer, only web addresses, cookies and a fixed list of headers are used.
 
 | Adjustment to the list | Reason |

@@ -256,3 +256,21 @@ async fn a_browser_that_cannot_be_read_is_an_error() {
     let error = run(&options, &server).await.unwrap_err();
     assert!(error.to_string().contains("cookies database"), "{error}");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_site_that_refuses_the_first_request_is_still_asked_about() {
+    let (dir, server) = setup("").await;
+    // The server only gives this file to requests that come from a page.
+    let link = server.url("/real.mp4").parse().unwrap();
+    let cancel = CancellationToken::new();
+    let known = options(dir.path(), &answer(&server), UNSUPPORTED);
+    let done = download(&link, &known, &cancel, |_| {}).await.unwrap();
+    assert_eq!(done.size, 3_000_000);
+
+    let unknown = options(dir.path(), UNSUPPORTED, UNSUPPORTED);
+    let result = download(&link, &unknown, &cancel, |_| {}).await;
+    assert!(
+        matches!(result, Err(Error::Status { status: 403 })),
+        "{result:?}"
+    );
+}

@@ -181,8 +181,32 @@ impl<'a, F: Fn(Event)> Job<'a, F> {
         Self::new(link, self.options, self.cancel, self.on_event)
     }
 
+    /// Some sites turn okmp4 down at the first request, before it can know
+    /// what the link is. yt-dlp may still know them.
+    async fn refused_at_the_door(&self, failure: Failure) -> Result<Extracted, Failure> {
+        let turned_down = matches!(
+            failure,
+            Failure::Status(401 | 403) | Failure::Throttled { status: 429, .. }
+        );
+        if !turned_down {
+            return Err(failure);
+        }
+        match self.extract(true).await {
+            Ok(Some(found)) => Ok(found),
+            // For other sites the answer of the server says more.
+            Ok(None) | Err(Failure::Fatal(Error::MissingProgram(_))) => Err(failure),
+            Err(other) => Err(other),
+        }
+    }
+
     async fn run(&self) -> Result<Outcome, Failure> {
-        let first = self.find().await?;
+        let first = match self.find().await {
+            Ok(first) => first,
+            Err(failure) => {
+                let found = self.refused_at_the_door(failure).await?;
+                return self.extracted(found).await;
+            }
+        };
         let Link::Page { url } = first else {
             return self.media(first).await;
         };
@@ -362,7 +386,14 @@ impl<'a, F: Fn(Event)> Job<'a, F> {
     }
 
     async fn list(&self) -> Result<Listing, Failure> {
-        let (url, protocol) = match self.find().await? {
+        let first = match self.find().await {
+            Ok(first) => first,
+            Err(failure) => {
+                let found = self.refused_at_the_door(failure).await?;
+                return Ok(self.describe(found.formats));
+            }
+        };
+        let (url, protocol) = match first {
             Link::Stream { url, protocol } => (url, protocol),
             Link::Page { url } => match self.look_into(&url).await? {
                 Found::Page(videos) => return Ok(Listing::Page(videos)),
