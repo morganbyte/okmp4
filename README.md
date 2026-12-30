@@ -61,7 +61,19 @@ To see which programs okmp4 uses, run `okmp4 doctor`. `okmp4 update` brings its 
 
 ## Install
 
-There are no packages yet. okmp4 needs the certificates of the system (`ca-certificates`), which desktop installations have but minimal container images may not. With [Rust](https://rustup.rs) and a C compiler:
+okmp4 needs the certificates of the system (`ca-certificates`), which desktop installations have but minimal container images may not.
+
+[Releases](https://github.com/morganbyte/okmp4/releases) after 0.3.0 include a static binary for x86_64 and aarch64 Linux, and the SHA-256 of each in `SHA256SUMS`. For the latest one:
+
+```bash
+file=okmp4-$(uname -m)-linux.tar.gz
+url=https://github.com/morganbyte/okmp4/releases/latest/download
+curl -fLO "$url/$file" -O "$url/SHA256SUMS"
+sha256sum --check --ignore-missing SHA256SUMS && tar -xzf "$file" okmp4
+install -Dm755 okmp4 ~/.local/bin/okmp4
+```
+
+There are no packages yet. To build it instead, with [Rust](https://rustup.rs) and a C compiler:
 
 ```bash
 cargo install --path crates/okmp4-cli

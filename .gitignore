@@ -2,3 +2,4 @@
 *.okmp4.part
 *.okmp4.json
 *.okmp4.track*
+/dist

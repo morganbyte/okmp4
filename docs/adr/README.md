@@ -16,5 +16,6 @@ Short notes about choices that had real alternatives. Records are not rewritten:
 | [0010](0010-delegate-refused-downloads.md) | Delegate only what a site refuses |
 | [0011](0011-signed-ytdlp-updates.md) | Update yt-dlp to releases signed by its authors |
 | [0012](0012-cookies-through-ytdlp.md) | Read browser cookies through yt-dlp |
+| [0013](0013-static-musl-binaries.md) | Ship static binaries built with musl |
 
 Format: context, decision, consequences. Name files `NNNN-short-title.md`.

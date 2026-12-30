@@ -12,6 +12,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all
 OKMP4_UPDATE_DOCS=1 cargo test -p okmp4        # regenerate docs/cli.md
 scripts/check-docs.sh main               # what CI checks about documentation
+scripts/build-release.sh --test          # static binary in dist/, needs Docker
 bench/run.sh                             # needs curl and aria2c
 ```
 
@@ -54,6 +55,8 @@ CI fails when code changes without documentation. If a change truly needs none, 
 1. Update the version in `Cargo.toml`.
 2. Run `git-cliff --tag vX.Y.Z -o CHANGELOG.md`.
 3. Edit the new section by hand: merge related entries and remove noise.
-4. Commit as `chore(release): vX.Y.Z` and tag it.
+4. Commit as `chore(release): vX.Y.Z` and push it. Once CI passes, tag it and push the tag.
+
+The tag starts `.github/workflows/release.yml`, which builds and tests the static binaries and publishes the release with them, with the section of the changelog as notes. It can also be run by hand to build without publishing.
 
 `git-cliff -o` rewrites the whole file. To keep earlier manual edits, use `git-cliff --unreleased --tag vX.Y.Z --prepend CHANGELOG.md` from the second release on.
