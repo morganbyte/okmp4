@@ -1,6 +1,6 @@
 # 0001: Rely on yt-dlp for specific sites
 
-Date: 2026-12-29. Status: accepted, not implemented yet.
+Date: 2026-12-29. Status: accepted.
 
 ## Context
 

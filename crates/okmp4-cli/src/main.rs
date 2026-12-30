@@ -140,7 +140,7 @@ fn exit_code(error: &Error) -> u8 {
     match error {
         Error::InvalidUrl(_) => 2,
         Error::Status { .. } | Error::Network(_) | Error::Changed => 3,
-        Error::Unsupported(_) => 4,
+        Error::Unsupported(_) | Error::Extraction(_) => 4,
         Error::Drm => 5,
         Error::MissingProgram(_) | Error::BadChecksum(_) => 6,
         Error::Cancelled => 130,
@@ -166,7 +166,10 @@ fn hint(error: &Error) -> Option<&'static str> {
             "Install it with your package manager, or let okmp4 do it by omitting --no-auto-install."
         }
         Error::BadChecksum(_) => {
-            "Try again. If it keeps failing, install ffmpeg with your package manager."
+            "Try again. If it keeps failing, install that program with your package manager."
+        }
+        Error::Extraction(_) => {
+            "The site may have changed. A newer yt-dlp in your PATH takes precedence over ours."
         }
         Error::Joining(_) => {
             "The downloaded data was kept. Try --compat or an --output ending in .mkv."

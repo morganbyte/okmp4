@@ -62,6 +62,8 @@ pub(crate) struct Track {
     pub segments: Vec<Segment>,
     /// Timestamps may jump between segments.
     pub discontinuous: bool,
+    /// Recognizes the content when its addresses change on every visit.
+    pub identity: Option<String>,
 }
 
 #[derive(Debug, Clone)]

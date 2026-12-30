@@ -55,6 +55,14 @@ impl<F: Fn(Event)> Job<'_, F> {
         name: &str,
     ) -> Result<Outcome, Failure> {
         let formats = self.formats(url, protocol).await?;
+        self.download_formats(formats, name).await
+    }
+
+    pub async fn download_formats(
+        &self,
+        formats: Vec<Format>,
+        name: &str,
+    ) -> Result<Outcome, Failure> {
         let picked: Vec<&Format> = select(&formats, self.options.preferences)?
             .into_iter()
             .map(|i| &formats[i])

@@ -45,7 +45,7 @@ Options:
           Overwrite the destination if it exists
 
       --no-auto-install
-          Do not download ffmpeg when it is needed and missing
+          Do not download ffmpeg, yt-dlp or Deno when they are needed and missing
 
   -q, --quiet
           Show nothing but errors and the final path
@@ -60,6 +60,9 @@ Interrupted downloads resume by running the same command again.
 
 Streams (HLS and DASH) need ffmpeg. If it is not installed, okmp4 downloads a
 copy for itself to ~/.local/share/okmp4 and checks that it is authentic.
+
+Web pages are read with the help of yt-dlp, and YouTube also needs Deno. Both
+are handled like ffmpeg.
 
 The path of the finished file is printed to standard output. Everything else
 goes to standard error.

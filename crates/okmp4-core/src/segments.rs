@@ -53,6 +53,8 @@ struct Item {
     segment: Segment,
     /// Expected size, to estimate the total.
     weight: f64,
+    /// Replaces the address in the fingerprint.
+    identity: Option<String>,
 }
 
 /// Index of the item, whether any data arrived, and the segment in clear.
@@ -70,6 +72,7 @@ fn items(chosen: &[Chosen]) -> Vec<Item> {
         items.extend(c.track.segments.iter().map(|s| Item {
             track,
             segment: s.clone(),
+            identity: c.track.identity.clone(),
             weight: match s.range {
                 Some((start, end)) => (end - start) as f64,
                 None => s.seconds * rate,
@@ -84,7 +87,8 @@ fn fingerprint(items: &[Item]) -> String {
     let mut hash = Sha256::new();
     for i in items {
         let s = &i.segment;
-        let line = format!("{} {} {:?}\n", i.track, public_url(&s.url), s.range);
+        let source = i.identity.clone().unwrap_or_else(|| public_url(&s.url));
+        let line = format!("{} {source} {:?}\n", i.track, s.range);
         hash.update(line.as_bytes());
     }
     hash.finalize().iter().map(|b| format!("{b:02x}")).collect()
@@ -466,6 +470,7 @@ mod tests {
 
     fn item(track: usize, weight: f64) -> Item {
         Item {
+            identity: None,
             track,
             segment: Segment {
                 url: Url::parse("https://x.io/a?sig=1").unwrap(),

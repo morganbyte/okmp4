@@ -20,6 +20,7 @@ fn options(dir: &TempDir) -> Options {
         output: Some(dir.path().to_owned()),
         retry_delay: Duration::from_millis(10),
         timeout: Duration::from_secs(5),
+        site_extractor: okmp4_core::SiteExtractor::Off,
         ..Options::default()
     }
 }

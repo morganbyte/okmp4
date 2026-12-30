@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use reqwest::Url;
 use reqwest::cookie::Jar;
+use reqwest::header::HeaderMap;
 
 use crate::Error;
 
@@ -18,6 +19,8 @@ pub struct VideoLink {
     pub(crate) name: Option<String>,
     /// Page where it was found, to ask for a new link if this one is no use.
     pub(crate) page: Option<Box<VideoLink>>,
+    /// Headers that the site expects with every request.
+    pub(crate) headers: HeaderMap,
     /// Cookies set along the way. They are never written to disk.
     pub(crate) cookies: Arc<Jar>,
 }
@@ -38,6 +41,7 @@ impl std::str::FromStr for VideoLink {
             referer: None,
             name: None,
             page: None,
+            headers: HeaderMap::new(),
             cookies: Arc::default(),
         })
     }
@@ -54,6 +58,7 @@ impl VideoLink {
                 url: from.clone(),
                 ..self.clone()
             })),
+            headers: self.headers.clone(),
             cookies: self.cookies.clone(),
         }
     }

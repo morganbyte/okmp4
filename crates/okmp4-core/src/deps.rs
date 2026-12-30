@@ -14,12 +14,22 @@ use crate::failure::Failure;
 use crate::job::Job;
 use crate::{Error, Event};
 
+/// How a program is published.
+#[derive(Clone, Copy)]
+enum Packing {
+    Plain,
+    Gzip,
+    /// The only file of a zip archive, with the name of the program.
+    Zip,
+}
+
 /// A program that okmp4 can download. The hash is part of okmp4, so a
 /// compromised server cannot replace the file. See docs/adr/0006.
 struct Release {
+    name: &'static str,
+    packing: Packing,
     /// Changes with each version, so that updates do not reuse old copies.
     file_name: &'static str,
-    /// Compressed with gzip.
     url: &'static str,
     size: u64,
     sha256: &'static str,
@@ -27,6 +37,8 @@ struct Release {
 
 const FFMPEG: Option<Release> = if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
     Some(Release {
+        name: "ffmpeg",
+        packing: Packing::Gzip,
         file_name: "ffmpeg-b6.1.1",
         url: "https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/ffmpeg-linux-x64.gz",
         size: 29_354_986,
@@ -34,10 +46,56 @@ const FFMPEG: Option<Release> = if cfg!(all(target_os = "linux", target_arch = "
     })
 } else if cfg!(all(target_os = "linux", target_arch = "aarch64")) {
     Some(Release {
+        name: "ffmpeg",
+        packing: Packing::Gzip,
         file_name: "ffmpeg-b6.1.1",
         url: "https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/ffmpeg-linux-arm64.gz",
         size: 25_568_691,
         sha256: "754a678672298bc68156adff58aa7385a592c2b30b1d0ae8750c45c915c4bac0",
+    })
+} else {
+    None
+};
+
+const YTDLP: Option<Release> = if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+    Some(Release {
+        name: "yt-dlp",
+        packing: Packing::Plain,
+        file_name: "yt-dlp-2026.12.12",
+        url: "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp_linux",
+        size: 41_443_808,
+        sha256: "57fb976d662123be366065e364f0f4a8924007c2988c7b1ca3b309201333cc7a",
+    })
+} else if cfg!(all(target_os = "linux", target_arch = "aarch64")) {
+    Some(Release {
+        name: "yt-dlp",
+        packing: Packing::Plain,
+        file_name: "yt-dlp-2026.12.12",
+        url: "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp_linux_aarch64",
+        size: 40_853_744,
+        sha256: "13bfe554bc33a4c476a57f95484ddc3003a67d57381002ce2193005b84cbb81a",
+    })
+} else {
+    None
+};
+
+const DENO: Option<Release> = if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+    Some(Release {
+        name: "deno",
+        packing: Packing::Zip,
+        file_name: "deno-2.9.10",
+        url: "https://github.com/denoland/deno/releases/download/v2.9.10/deno-x86_64-unknown-linux-gnu.zip",
+        size: 43_006_120,
+        sha256: "8ce63c0f2940d01c56d01c24669876398f2308ace98791f0648e882e09cb2b63",
+    })
+} else if cfg!(all(target_os = "linux", target_arch = "aarch64")) {
+    Some(Release {
+        name: "deno",
+        packing: Packing::Zip,
+        file_name: "deno-2.9.10",
+        url: "https://github.com/denoland/deno/releases/download/v2.9.10/deno-aarch64-unknown-linux-gnu.zip",
+        size: 40_843_093,
+        sha256: "1bd35139f9c0834e9b79d251584109cbe645954262f6378de313dae527d98e2c",
     })
 } else {
     None
@@ -66,25 +124,40 @@ fn in_path(name: &str) -> Option<PathBuf> {
 }
 
 impl<F: Fn(Event)> Job<'_, F> {
-    /// Prefers the ffmpeg of the system, then our copy, then downloads one.
     pub async fn ffmpeg(&self) -> Result<PathBuf, Failure> {
-        const MISSING: Error = Error::MissingProgram("ffmpeg");
-        if let Some(path) = in_path("ffmpeg") {
+        self.program("ffmpeg", FFMPEG).await
+    }
+
+    pub async fn ytdlp(&self) -> Result<PathBuf, Failure> {
+        self.program("yt-dlp", YTDLP).await
+    }
+
+    pub async fn deno(&self) -> Result<PathBuf, Failure> {
+        self.program("deno", DENO).await
+    }
+
+    /// Prefers the program of the system, then our copy, then downloads one.
+    async fn program(
+        &self,
+        name: &'static str,
+        release: Option<Release>,
+    ) -> Result<PathBuf, Failure> {
+        let missing = || Error::MissingProgram(name);
+        if let Some(path) = in_path(name) {
             return Ok(path);
         }
-        let release = FFMPEG.ok_or(MISSING)?;
+        let release = release.ok_or_else(missing)?;
         let dir = self.options.programs_dir.clone().or_else(default_dir);
-        let dir = dir.ok_or(MISSING)?;
-        let path = dir.join(release.file_name);
+        let path = dir.ok_or_else(missing)?.join(release.file_name);
         if is_executable(&path) {
             return Ok(path);
         }
         if !self.options.auto_install {
-            return Err(MISSING.into());
+            return Err(missing().into());
         }
         let url = Url::parse(release.url).expect("the address is valid");
         (self.on_event)(Event::Installing {
-            program: "ffmpeg",
+            program: release.name,
             host: url.host_str().unwrap_or_default().to_owned(),
             size: release.size,
         });
@@ -94,9 +167,9 @@ impl<F: Fn(Event)> Job<'_, F> {
 
     async fn install(&self, release: &Release, url: &Url, path: &Path) -> Result<(), Failure> {
         let data = self.fetch(url, release.size, true).await?.0;
-        let expected = release.sha256;
+        let (name, packing, expected) = (release.name, release.packing, release.sha256);
         let path = path.to_owned();
-        spawn_blocking(move || unpack(&data, expected, &path))
+        spawn_blocking(move || unpack(&data, name, packing, expected, &path))
             .await
             .expect("unpacking does not panic")?;
         Ok(())
@@ -104,32 +177,48 @@ impl<F: Fn(Event)> Job<'_, F> {
 }
 
 /// Verifies the data before touching the disk, and only then installs it.
-fn unpack(data: &[u8], expected: &str, path: &Path) -> Result<(), Error> {
+fn unpack(
+    data: &[u8],
+    name: &'static str,
+    packing: Packing,
+    expected: &str,
+    path: &Path,
+) -> Result<(), Error> {
     let actual: String = Sha256::digest(data)
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect();
     if actual != expected {
-        return Err(Error::BadChecksum("ffmpeg"));
+        return Err(Error::BadChecksum(name));
     }
     let dir = path.parent().expect("programs live in a directory");
     fs::create_dir_all(dir).map_err(Error::io(dir))?;
     // Unique, in case two processes install at the same time.
     let tmp = path.with_extension(format!("tmp{}", std::process::id()));
-    let result = write_program(data, &tmp).and_then(|()| fs::rename(&tmp, path));
+    let result = write_program(data, name, packing, &tmp).and_then(|()| fs::rename(&tmp, path));
     if result.is_err() {
         let _ = fs::remove_file(&tmp);
     }
     result.map_err(Error::io(path))
 }
 
-fn write_program(data: &[u8], path: &Path) -> io::Result<()> {
+fn write_program(data: &[u8], name: &str, packing: Packing, path: &Path) -> io::Result<()> {
     let mut file = File::create(path)?;
-    let mut input = flate2::read::GzDecoder::new(data).take(MAX_SIZE);
-    io::copy(&mut input, &mut file)?;
+    match packing {
+        Packing::Plain => copy(data, &mut file)?,
+        Packing::Gzip => copy(flate2::read::GzDecoder::new(data), &mut file)?,
+        Packing::Zip => {
+            let mut archive = zip::ZipArchive::new(io::Cursor::new(data))?;
+            copy(archive.by_name(name)?, &mut file)?;
+        }
+    }
     file.flush()?;
     file.set_permissions(fs::Permissions::from_mode(0o755))?;
     file.sync_all()
+}
+
+fn copy(input: impl Read, output: &mut File) -> io::Result<()> {
+    io::copy(&mut input.take(MAX_SIZE), output).map(drop)
 }
 
 #[cfg(test)]
@@ -152,11 +241,17 @@ mod tests {
             .map(|b| format!("{b:02x}"))
             .collect();
 
-        let wrong = unpack(&data, &hash.replace(&hash[..1], "x"), &path);
+        let wrong = unpack(
+            &data,
+            "tool",
+            Packing::Gzip,
+            &hash.replace(&hash[..1], "x"),
+            &path,
+        );
         assert!(matches!(wrong, Err(Error::BadChecksum(_))));
         assert!(!dir.path().join("bin").exists());
 
-        unpack(&data, &hash, &path).unwrap();
+        unpack(&data, "tool", Packing::Gzip, &hash, &path).unwrap();
         assert!(is_executable(&path));
         assert_eq!(fs::read(&path).unwrap(), b"#!/bin/sh\n");
         assert_eq!(fs::read_dir(dir.path().join("bin")).unwrap().count(), 1);

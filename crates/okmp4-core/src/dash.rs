@@ -139,6 +139,7 @@ impl<'a> Context<'a, '_> {
         Ok(Track {
             segments,
             discontinuous: false,
+            identity: None,
         })
     }
 

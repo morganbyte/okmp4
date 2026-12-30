@@ -39,6 +39,7 @@ mod state;
 mod stream;
 mod tuner;
 mod version;
+mod ytdlp;
 
 pub use error::Error;
 pub use event::{Event, Notice};
@@ -46,3 +47,4 @@ pub use format::{FormatKind, Preferences};
 pub use job::{Options, Outcome, download, list};
 pub use link::VideoLink;
 pub use listing::{Listing, PageVideo, StreamFormat};
+pub use ytdlp::SiteExtractor;

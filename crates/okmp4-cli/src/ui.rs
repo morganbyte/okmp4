@@ -92,6 +92,12 @@ impl Ui {
                     state.bar = Some(bar(Some(size), 0));
                 }
             }
+            Event::Extracting => {
+                if let Some(bar) = state.bar.take() {
+                    bar.finish_and_clear();
+                }
+                say!("Asking yt-dlp about this page");
+            }
             Event::Joining => {
                 if let Some(bar) = state.bar.take() {
                     bar.finish_and_clear();

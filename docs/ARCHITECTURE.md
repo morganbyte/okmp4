@@ -9,7 +9,7 @@ Describes what is implemented today. For the goals of 1.0, see the [blueprint](B
 URL -> probe-+                                              +-> rename -> <name>
          ^   +- stream -> hls/dash -> format -> segments -> mux
          |   |
-         +---+- page -> search
+         +---+- page -> yt-dlp or search
 ```
 
 | Crate | Responsibility |
@@ -29,8 +29,9 @@ URL -> probe-+                                              +-> rename -> <name>
 | `hls`, `dash` | Turn manifests into a common list of formats |
 | `format` | Chooses the format to download |
 | `segments` | Downloads the pieces of a stream |
+| `ytdlp` | Asks yt-dlp where the video of a site is |
 | `mux` | Joins tracks with ffmpeg |
-| `deps` | Finds or installs ffmpeg |
+| `deps` | Finds or installs ffmpeg, yt-dlp and Deno |
 | `pacer`, `tuner`, `failure` | How many connections to use, and when to retry |
 | `state` | Partial files, locking and resuming |
 
@@ -38,7 +39,28 @@ URL -> probe-+                                              +-> rename -> <name>
 
 The probe asks for the first 4 KiB with a `Range` header. One request answers everything: a `206` response proves that ranges work and gives the total size, and the bytes identify the format.
 
-Content wins over `Content-Type`, because servers often mislabel videos. HLS and DASH manifests continue as streams, and web pages are searched for videos.
+Content wins over `Content-Type`, because servers often mislabel videos. HLS and DASH manifests continue as streams. Web pages go to yt-dlp or are searched for videos.
+
+## Sites
+
+A web page is tried in this order, and the first to find a video wins:
+
+1. yt-dlp with its generic extractor turned off, so that it only answers for sites it has specific support for. Going first, it keeps a preview from being taken for the video.
+2. The search of okmp4, described below.
+3. yt-dlp with every extractor.
+
+If the first step fails because yt-dlp is broken or cannot be installed, the page is still searched.
+
+yt-dlp only says where the video is. okmp4 reads its answer as a list of formats, chooses with the same rules as for streams, and downloads. A single file with picture and sound goes to the parallel engine; everything else follows the path of streams. From the answer, only web addresses, cookies and a fixed list of headers are used.
+
+| Adjustment to the list | Reason |
+|---|---|
+| A playlist is dropped when a file has the same kind and resolution | Playlists declare their peak bitrate, so they would win, and YouTube refused one with `401` after about 100 pieces |
+| Audio with compressed dynamic range is dropped when the original is there | They have the same bitrate |
+
+Addresses of these sites change on every visit, so pieces are identified by video and format instead. Resuming works as long as the site offers the same format again.
+
+yt-dlp runs without the configuration and plugins of the user, without a shell, with a limit of two minutes. Its error messages are shown without addresses.
 
 ## Web pages
 
@@ -112,9 +134,9 @@ The total size is unknown beforehand. The progress bar shows an estimate based o
 
 ffmpeg copies the tracks into the final container, without re-encoding. Original timestamps are kept when both tracks share a clock, so that sound and picture stay in sync. The input format is always stated and only local files are allowed, which limits what a hostile stream can do to ffmpeg.
 
-### ffmpeg
+## External programs
 
-The one in `PATH` is preferred. Otherwise okmp4 uses its own copy, and downloads it the first time. The expected SHA-256 is part of the okmp4 source, and nothing is written to disk unless it matches. See [decision 0006](adr/0006-pinned-ffmpeg.md).
+For ffmpeg, yt-dlp and Deno, the one in `PATH` is preferred. Otherwise okmp4 uses its own copy, and downloads it the first time. The expected SHA-256 is part of the okmp4 source, and nothing is written to disk unless it matches. See decisions [0006](adr/0006-pinned-ffmpeg.md) and [0009](adr/0009-pinned-ytdlp-and-deno.md).
 
 ## Failures
 
@@ -160,5 +182,7 @@ If an unfinished download from a different link has the same name, okmp4 stops i
 - Partial downloads without range support are deleted, because they cannot be reused.
 - Live streams, DASH with several periods and HLS that changes initialization data midway are rejected. The last two are common in videos with inserted ads.
 - Subtitles are ignored.
+- The copy of yt-dlp does not update itself yet, and needs glibc.
+- okmp4 does not yet hand a download to yt-dlp when the site refuses its own.
 - Streams need up to twice the size of the video on disk while joining.
 - `SIGTERM` does not save first, so up to about 5 seconds of progress can be lost.

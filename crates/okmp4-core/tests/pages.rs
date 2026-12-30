@@ -6,7 +6,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use okmp4_core::{Error, Event, Listing, Options, PageVideo, download, list};
+use okmp4_core::{Error, Event, Listing, Options, PageVideo, SiteExtractor, download, list};
 use support::{Behavior, Server, video};
 use tempfile::TempDir;
 use tokio_util::sync::CancellationToken;
@@ -31,12 +31,16 @@ fn options(out: &Path) -> Options {
     Options {
         output: Some(out.to_owned()),
         retry_delay: Duration::from_millis(10),
+        site_extractor: SiteExtractor::Off,
         ..Options::default()
     }
 }
 
 async fn videos(url: &str) -> Result<Vec<PageVideo>, Error> {
-    let options = Options::default();
+    let options = Options {
+        site_extractor: SiteExtractor::Off,
+        ..Options::default()
+    };
     let link = url.parse()?;
     match list(&link, &options, &CancellationToken::new(), |_| {}).await? {
         Listing::Page(videos) => Ok(videos),

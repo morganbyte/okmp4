@@ -17,7 +17,8 @@ Keep the single quotes: without them, the shell misreads links that contain `&` 
 - **Direct links** to video files: MP4, MOV, WebM, MKV, AVI, FLV, WMV, MPEG, TS and others. The file is saved exactly as it is.
 - **HLS and DASH streams**, from the link to their `.m3u8` or `.mpd` manifest. okmp4 takes the best quality and joins picture and sound without re-encoding. The result is an MP4, or an MKV when the codecs do not belong in MP4.
 
-- **Web pages** that show a video. okmp4 reads the page, and the players embedded in it, and checks which links work. It offers the qualities of the main video, and keeps the other videos of the page in a separate option.
+- **YouTube and other sites** that [yt-dlp](https://github.com/yt-dlp/yt-dlp) supports. Finding the video is the work of yt-dlp; okmp4 downloads it.
+- **Web pages** that show a video. For sites that yt-dlp does not know, okmp4 reads the page, and the players embedded in it, and checks which links work. It offers the qualities of the main video, and keeps the other videos of the page in a separate option.
 
 When a stream comes in several qualities, okmp4 asks which one you want:
 
@@ -32,12 +33,21 @@ What do you want to download? (arrows and Enter, Esc to cancel):
 
 To skip the question, use `--best`, `--max 1080p` or `--compat`. Scripts are never asked: they get the best quality. See the [command reference](docs/cli.md).
 
-Streams need [ffmpeg](https://ffmpeg.org). If you do not have it, okmp4 downloads a copy for itself, verifies it and keeps it in `~/.local/share/okmp4`. Use `--no-auto-install` to prevent it.
+okmp4 uses other programs when a link needs them:
+
+| Program | Needed for |
+|---|---|
+| [ffmpeg](https://ffmpeg.org) | Streams, and sites that keep picture and sound apart |
+| [yt-dlp](https://github.com/yt-dlp/yt-dlp) | Web pages |
+| [Deno](https://deno.com) | YouTube |
+
+If you have them, okmp4 uses yours. If not, it downloads a copy for itself (about 40 MB for yt-dlp and for Deno), verifies it and keeps it in `~/.local/share/okmp4`. Use `--no-auto-install` to prevent it. An old yt-dlp of your own may fail where a recent one works.
 
 Some pages do not work:
 
-- YouTube, social networks and similar sites. They will come later, with the help of [yt-dlp](https://github.com/yt-dlp/yt-dlp).
-- Pages that only reveal the video by running scripts, that require logging in, or that block automatic visits.
+- Pages that require logging in or that block automatic visits.
+- Sites unknown to yt-dlp that only reveal the video by running scripts.
+- Playlists: one link is one video.
 - Live streams and content protected with DRM, which are out of scope.
 
 This is early software: expect changes.

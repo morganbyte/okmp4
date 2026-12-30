@@ -22,6 +22,9 @@ pub enum Error {
     /// The link is reachable but is not something this version can download.
     #[error("{0}")]
     Unsupported(&'static str),
+    /// yt-dlp knows the site but could not read it.
+    #[error("yt-dlp could not read this site: {0}")]
+    Extraction(String),
     /// The video is encrypted with DRM.
     #[error("this video is protected with DRM, which okmp4 does not support")]
     Drm,

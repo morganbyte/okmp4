@@ -34,6 +34,8 @@ pub enum Event {
         /// Size of the download in bytes.
         size: u64,
     },
+    /// yt-dlp is being asked where the video is, which takes a few seconds.
+    Extracting,
     /// The pieces are complete and the final file is being written.
     Joining,
     /// Something unusual that did not stop the download.

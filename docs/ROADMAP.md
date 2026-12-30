@@ -25,7 +25,7 @@ Cada hito termina en algo usable y no se pasa al siguiente sin cumplir su criter
 
 ## v0.3: sitios
 
-- [ ] Integración con yt-dlp y Deno
+- [x] Integración con yt-dlp y Deno
 - [x] Páginas genéricas
 - [ ] Delegación a yt-dlp cuando falle la descarga propia
 - [ ] Actualización y reintento ante fallos de extracción
@@ -37,6 +37,7 @@ Cada hito termina en algo usable y no se pasa al siguiente sin cumplir su criter
 ## v0.4: distribución
 
 - [ ] Binarios estáticos para x86_64 y aarch64
+- [ ] Workflow de release que compile y adjunte los binarios con su SHA-256 a cada tag
 - [ ] Script de instalación con verificación
 - [ ] Paquete AUR y publicación en crates.io
 - [ ] Pruebas en Arch, Debian/Ubuntu y Fedora

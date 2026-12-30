@@ -8,13 +8,14 @@ use reqwest::{Client, Url};
 use tokio_util::sync::CancellationToken;
 
 use crate::failure::{Backoff, Failure};
-use crate::format::{Format, Preferences, select};
+use crate::format::{Format, FormatKind, Preferences, select};
 use crate::link::VideoLink;
 use crate::name::{stream_name, title_stem};
 use crate::probe::{Link, Remote, probe};
 use crate::search::name_for;
 use crate::state::{Files, is_mirror, public_url};
-use crate::{Error, Event, Listing, Notice, StreamFormat};
+use crate::ytdlp::{Extracted, SiteExtractor};
+use crate::{Error, Event, Listing, Notice, PageVideo, StreamFormat};
 
 /// How to download.
 #[derive(Debug, Clone)]
@@ -38,6 +39,8 @@ pub struct Options {
     pub auto_install: bool,
     /// Where to keep those programs. Defaults to the data directory of the user.
     pub programs_dir: Option<PathBuf>,
+    /// Who reads the sites that hide their videos behind code.
+    pub site_extractor: SiteExtractor,
 }
 
 impl Default for Options {
@@ -52,6 +55,7 @@ impl Default for Options {
             preferences: Preferences::default(),
             auto_install: true,
             programs_dir: None,
+            site_extractor: SiteExtractor::default(),
         }
     }
 }
@@ -114,9 +118,13 @@ fn client(options: &Options, link: &VideoLink) -> Result<Client, Error> {
     {
         headers.insert(header::REFERER, value);
     }
+    headers.extend(link.headers.clone());
+    let agent = headers.remove(header::USER_AGENT);
+    let agent = agent
+        .unwrap_or_else(|| HeaderValue::from_static(concat!("okmp4/", env!("CARGO_PKG_VERSION"))));
     Ok(Client::builder()
         .cookie_provider(link.cookies.clone())
-        .user_agent(concat!("okmp4/", env!("CARGO_PKG_VERSION")))
+        .user_agent(agent)
         .default_headers(headers)
         // HTTP/2 would put every segment on one TCP connection, which defeats
         // the purpose of opening several. See docs/adr/0003.
@@ -124,6 +132,12 @@ fn client(options: &Options, link: &VideoLink) -> Result<Client, Error> {
         .connect_timeout(Duration::from_secs(10))
         .read_timeout(options.timeout)
         .build()?)
+}
+
+/// What a web page led to.
+enum Found {
+    Site(Extracted),
+    Page(Vec<PageVideo>),
 }
 
 /// With two servers, this misses the right one once in a thousand times.
@@ -166,10 +180,73 @@ impl<'a, F: Fn(Event)> Job<'a, F> {
         let Link::Page { url } = first else {
             return self.media(first).await;
         };
-        let videos = self.search(&url).await?;
+        let videos = match self.look_into(&url).await? {
+            Found::Site(found) => return self.extracted(found).await,
+            Found::Page(videos) => videos,
+        };
         let chosen = videos.iter().find(|v| v.selected);
         let job = self.for_link(&chosen.expect("one is always selected").link)?;
         job.media(job.find().await?).await
+    }
+
+    /// Finds the videos of a web page. yt-dlp goes first for the sites it
+    /// knows, so that a preview is not taken for the video, and last for the
+    /// pages where okmp4 finds nothing.
+    async fn look_into(&self, url: &Url) -> Result<Found, Failure> {
+        let known = match self.extract(true).await {
+            Ok(Some(found)) => return Ok(Found::Site(found)),
+            Ok(None) => None,
+            Err(failure @ Failure::Fatal(Error::Cancelled | Error::Drm)) => return Err(failure),
+            Err(failure) => Some(failure),
+        };
+        let nothing = match self.search(url).await {
+            Ok(videos) => return Ok(Found::Page(videos)),
+            Err(failure @ Failure::Fatal(Error::Unsupported(_))) => failure,
+            Err(failure) => return Err(failure),
+        };
+        // yt-dlp failing on a site it knows explains more than an empty page.
+        // A missing program was not its fault, and is reported below.
+        if let Some(failure @ Failure::Fatal(Error::Extraction(_))) = known {
+            return Err(failure);
+        }
+        match self.extract(false).await? {
+            Some(found) => Ok(Found::Site(found)),
+            None => Err(nothing),
+        }
+    }
+
+    /// A job that visits the servers of a site the way yt-dlp would.
+    fn for_site(&self, found: &Extracted) -> Result<Self, Error> {
+        for (cookie, url) in &found.cookies {
+            self.link.cookies.add_cookie_str(cookie, url);
+        }
+        let title = Some(found.title.trim()).filter(|t| !t.is_empty());
+        self.for_link(&VideoLink {
+            headers: found.headers.clone(),
+            name: title.map(str::to_owned),
+            ..self.link.clone()
+        })
+    }
+
+    async fn extracted(&self, found: Extracted) -> Result<Outcome, Failure> {
+        let job = self.for_site(&found)?;
+        let selected = select(&found.formats, self.options.preferences)?;
+        // A file with everything in it needs no ffmpeg.
+        if let [only] = selected.as_slice()
+            && let Some(url) = &found.files[*only]
+            && found.formats[*only].kind == FormatKind::Complete
+            && !self.options.preferences.audio_only
+        {
+            let probed = job.retry(async || probe(&job.client, url).await).await?;
+            let Link::File(remote) = probed else {
+                return Err(Error::Unsupported("the site gave a link that is not a video").into());
+            };
+            return job.file(remote, true).await;
+        }
+        let name = job.link.name.as_deref().map(title_stem);
+        let name = name.filter(|n| !n.is_empty());
+        let name = name.unwrap_or_else(|| stream_name(&job.link.url));
+        job.download_formats(found.formats, &name).await
     }
 
     async fn media(&self, first: Link) -> Result<Outcome, Failure> {
@@ -250,7 +327,10 @@ impl<'a, F: Fn(Event)> Job<'a, F> {
     async fn list(&self) -> Result<Listing, Failure> {
         let (url, protocol) = match self.find().await? {
             Link::Stream { url, protocol } => (url, protocol),
-            Link::Page { url } => return Ok(Listing::Page(self.search(&url).await?)),
+            Link::Page { url } => match self.look_into(&url).await? {
+                Found::Page(videos) => return Ok(Listing::Page(videos)),
+                Found::Site(found) => return Ok(self.describe(found.formats)),
+            },
             Link::File(remote) => {
                 return Ok(Listing::File {
                     name: name_for(&self.link, &remote.name),
@@ -258,7 +338,10 @@ impl<'a, F: Fn(Event)> Job<'a, F> {
                 });
             }
         };
-        let formats = self.formats(&url, protocol).await?;
+        Ok(self.describe(self.formats(&url, protocol).await?))
+    }
+
+    fn describe(&self, formats: Vec<Format>) -> Listing {
         // Nothing gets selected when everything is protected.
         let selected = select(&formats, self.options.preferences).unwrap_or_default();
         let describe = |(i, f): (usize, Format)| StreamFormat {
@@ -273,7 +356,7 @@ impl<'a, F: Fn(Event)> Job<'a, F> {
             selected: selected.contains(&i),
         };
         let formats = formats.into_iter().enumerate().map(describe);
-        Ok(Listing::Stream(formats.collect()))
+        Listing::Stream(formats.collect())
     }
 
     async fn find(&self) -> Result<Link, Failure> {
