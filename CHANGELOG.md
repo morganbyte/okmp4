@@ -10,6 +10,11 @@ Versions follow [Semantic Versioning](https://semver.org).
 - Let yt-dlp download the video when a site refuses it to okmp4
 - Update yt-dlp to signed releases when a site stops working
 - Add --audio and --cookies-from-browser
+- Add the doctor and update commands
+
+### Fixed
+
+- Ask yt-dlp about a site that refuses the first request
 
 ## 0.2.0 (2026-12-30)
 
