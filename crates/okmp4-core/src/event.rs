@@ -46,6 +46,12 @@ pub enum Event {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Notice {
+    /// The site refused the download of okmp4, so yt-dlp does it. Progress
+    /// starts again for each file that it downloads.
+    Delegated {
+        /// What the site did.
+        reason: String,
+    },
     /// Progress was discarded because the remote file is not the same any more,
     /// or because the server gives no way to check that it is.
     Restarted,

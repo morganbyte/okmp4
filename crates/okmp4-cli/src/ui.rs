@@ -130,6 +130,16 @@ impl Ui {
                 }
                 _ => {}
             },
+            Event::Notice(Notice::Delegated { reason }) => {
+                if let Some(bar) = state.bar.take() {
+                    bar.finish_and_clear();
+                }
+                say!("{reason}; letting yt-dlp download it");
+                state.tenth = 0;
+                if matches!(self.mode, Mode::Bar) {
+                    state.bar = Some(bar(None, 0));
+                }
+            }
             Event::Notice(notice) => {
                 let text = match notice {
                     Notice::Restarted => {

@@ -139,7 +139,7 @@ fn fail(error: &Error) -> ExitCode {
 fn exit_code(error: &Error) -> u8 {
     match error {
         Error::InvalidUrl(_) => 2,
-        Error::Status { .. } | Error::Network(_) | Error::Changed => 3,
+        Error::Status { .. } | Error::Network(_) | Error::Changed | Error::Downloader(_) => 3,
         Error::Unsupported(_) | Error::Extraction(_) => 4,
         Error::Drm => 5,
         Error::MissingProgram(_) | Error::BadChecksum(_) => 6,
@@ -170,6 +170,9 @@ fn hint(error: &Error) -> Option<&'static str> {
         }
         Error::Extraction(_) => {
             "The site may have changed. A newer yt-dlp in your PATH takes precedence over ours."
+        }
+        Error::Downloader(_) => {
+            "Run the same command to try again. What yt-dlp downloaded is kept."
         }
         Error::Joining(_) => {
             "The downloaded data was kept. Try --compat or an --output ending in .mkv."

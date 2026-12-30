@@ -45,6 +45,10 @@ const HEADERS: &[&str] = &[
 /// What yt-dlp found.
 pub(crate) struct Extracted {
     pub title: String,
+    /// Site and video, the same on every visit.
+    pub identity: String,
+    /// What yt-dlp calls each format.
+    pub ids: Vec<String>,
     pub formats: Vec<Format>,
     /// Whether each format is a single file at one address.
     pub files: Vec<Option<Url>>,
@@ -122,6 +126,8 @@ fn read(answer: &[u8]) -> Result<Extracted, Error> {
 
     let mut found = Extracted {
         title: answer.title.unwrap_or_default(),
+        identity: identity.clone(),
+        ids: Vec::new(),
         formats: Vec::new(),
         files: Vec::new(),
         headers: HeaderMap::new(),
@@ -158,6 +164,7 @@ fn read(answer: &[u8]) -> Result<Extracted, Error> {
         }
         found.formats.push(format);
         found.files.push(file);
+        found.ids.push(entry.format_id.unwrap_or_default());
     }
     found.prefer_files();
     if found.formats.is_empty() {
@@ -187,6 +194,8 @@ impl Extracted {
             .collect();
         let mut keep = kept.iter();
         self.formats.retain(|_| *keep.next().expect("same length"));
+        let mut keep = kept.iter();
+        self.ids.retain(|_| *keep.next().expect("same length"));
         let mut keep = kept.iter();
         self.files.retain(|_| *keep.next().expect("same length"));
     }
@@ -294,7 +303,7 @@ impl Entry {
 }
 
 /// The last error of yt-dlp, without addresses, which may carry tokens.
-fn reason(stderr: &str) -> String {
+pub(crate) fn reason(stderr: &str) -> String {
     let line = stderr
         .lines()
         .rfind(|l| l.starts_with("ERROR:"))
@@ -308,7 +317,7 @@ fn reason(stderr: &str) -> String {
     text.chars().filter(|c| !c.is_control()).take(300).collect()
 }
 
-async fn collect(source: Option<impl AsyncRead + Unpin>) -> Vec<u8> {
+pub(crate) async fn collect(source: Option<impl AsyncRead + Unpin>) -> Vec<u8> {
     let mut data = Vec::new();
     if let Some(mut source) = source {
         let _ = (&mut source).take(MAX_ANSWER).read_to_end(&mut data).await;
@@ -324,10 +333,8 @@ impl<F: Fn(Event)> Job<'_, F> {
     ///
     /// `Ok(None)` if yt-dlp has nothing for this link or is turned off.
     pub async fn extract(&self, known_only: bool) -> Result<Option<Extracted>, Failure> {
-        let program = match &self.options.site_extractor {
-            SiteExtractor::Off => return Ok(None),
-            SiteExtractor::Program(path) => path.clone(),
-            SiteExtractor::Auto => self.ytdlp().await?,
+        let Some(program) = self.extractor_program().await? else {
+            return Ok(None);
         };
         let mut args: Vec<OsString> = [
             "--ignore-config",
@@ -341,17 +348,31 @@ impl<F: Fn(Event)> Job<'_, F> {
         if known_only {
             args.extend(["--use-extractors", "default,-generic"].map(OsString::from));
         }
-        // YouTube needs to run its scripts.
-        if matches!(self.options.site_extractor, SiteExtractor::Auto)
-            && needs_scripts(&self.link.url)
-        {
-            let mut runtime = OsString::from("deno:");
-            runtime.push(self.deno().await?);
-            args.extend([OsString::from("--js-runtimes"), runtime]);
-        }
+        args.extend(self.runtime_arguments().await?);
         // Nothing after this is read as an option.
         args.extend(["--", self.link.url.as_str()].map(OsString::from));
         self.run_extractor(&program, args).await
+    }
+
+    /// `None` if yt-dlp is turned off.
+    pub async fn extractor_program(&self) -> Result<Option<PathBuf>, Failure> {
+        Ok(match &self.options.site_extractor {
+            SiteExtractor::Off => None,
+            SiteExtractor::Program(path) => Some(path.clone()),
+            SiteExtractor::Auto => Some(self.ytdlp().await?),
+        })
+    }
+
+    /// YouTube needs to run its scripts.
+    pub async fn runtime_arguments(&self) -> Result<Vec<OsString>, Failure> {
+        if !matches!(self.options.site_extractor, SiteExtractor::Auto)
+            || !needs_scripts(&self.link.url)
+        {
+            return Ok(Vec::new());
+        }
+        let mut runtime = OsString::from("deno:");
+        runtime.push(self.deno().await?);
+        Ok(vec!["--js-runtimes".into(), runtime])
     }
 
     async fn run_extractor(

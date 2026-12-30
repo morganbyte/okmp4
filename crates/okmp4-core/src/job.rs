@@ -7,6 +7,7 @@ use reqwest::header::{self, HeaderMap, HeaderValue};
 use reqwest::{Client, Url};
 use tokio_util::sync::CancellationToken;
 
+use crate::delegate::refused;
 use crate::failure::{Backoff, Failure};
 use crate::format::{Format, FormatKind, Preferences, select};
 use crate::link::VideoLink;
@@ -231,22 +232,45 @@ impl<'a, F: Fn(Event)> Job<'a, F> {
     async fn extracted(&self, found: Extracted) -> Result<Outcome, Failure> {
         let job = self.for_site(&found)?;
         let selected = select(&found.formats, self.options.preferences)?;
+        match job.download_found(&found, &selected).await {
+            Err(failure) if refused(&failure) => job.delegate(&found, &selected, failure).await,
+            result => result,
+        }
+    }
+
+    /// Downloads what yt-dlp found with the engine of okmp4.
+    async fn download_found(
+        &self,
+        found: &Extracted,
+        selected: &[usize],
+    ) -> Result<Outcome, Failure> {
         // A file with everything in it needs no ffmpeg.
-        if let [only] = selected.as_slice()
+        if let [only] = selected
             && let Some(url) = &found.files[*only]
             && found.formats[*only].kind == FormatKind::Complete
             && !self.options.preferences.audio_only
         {
-            let probed = job.retry(async || probe(&job.client, url).await).await?;
-            let Link::File(remote) = probed else {
-                return Err(Error::Unsupported("the site gave a link that is not a video").into());
-            };
-            return job.file(remote, true).await;
+            let mut result = Err(Failure::Changed);
+            // As in `attempt`: a changed file starts over, the last time
+            // without ranges.
+            for ranges in [true, true, false] {
+                let probed = self.retry(async || probe(&self.client, url).await).await?;
+                let Link::File(remote) = probed else {
+                    let reason = "the site gave a link that is not a video";
+                    return Err(Error::Unsupported(reason).into());
+                };
+                result = self.file(remote, ranges).await;
+                if !matches!(result, Err(Failure::Changed)) {
+                    break;
+                }
+                (self.on_event)(Event::Notice(Notice::Restarted));
+            }
+            return result;
         }
-        let name = job.link.name.as_deref().map(title_stem);
+        let name = self.link.name.as_deref().map(title_stem);
         let name = name.filter(|n| !n.is_empty());
-        let name = name.unwrap_or_else(|| stream_name(&job.link.url));
-        job.download_formats(found.formats, &name).await
+        let name = name.unwrap_or_else(|| stream_name(&self.link.url));
+        self.download_formats(found.formats.clone(), &name).await
     }
 
     async fn media(&self, first: Link) -> Result<Outcome, Failure> {

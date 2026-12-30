@@ -30,6 +30,7 @@ URL -> probe-+                                              +-> rename -> <name>
 | `format` | Chooses the format to download |
 | `segments` | Downloads the pieces of a stream |
 | `ytdlp` | Asks yt-dlp where the video of a site is |
+| `delegate` | Has yt-dlp download what a site refuses to okmp4 |
 | `mux` | Joins tracks with ffmpeg |
 | `deps` | Finds or installs ffmpeg, yt-dlp and Deno |
 | `pacer`, `tuner`, `failure` | How many connections to use, and when to retry |
@@ -61,6 +62,14 @@ yt-dlp only says where the video is. okmp4 reads its answer as a list of formats
 Addresses of these sites change on every visit, so pieces are identified by video and format instead. Resuming works as long as the site offers the same format again.
 
 yt-dlp runs without the configuration and plugins of the user, without a shell, with a limit of two minutes. Its error messages are shown without addresses.
+
+### When the site refuses
+
+If the download of okmp4 gets an error status, after the usual retries, or an answer that it cannot use, yt-dlp downloads the video instead. It is asked for the formats that okmp4 had chosen, and only chooses others, following `--max` and `--compat`, if those are gone. okmp4 still names the file, and puts it in its container with ffmpeg when yt-dlp produced another.
+
+Network failures, cancellation, DRM and local errors are not delegated: there, running the command again is better. See [decision 0010](adr/0010-delegate-refused-downloads.md).
+
+yt-dlp works in a directory of its own next to the destination, named after the video and the formats. It stays after a failure, so that the next run continues it. That run tries the download of okmp4 first.
 
 ## Web pages
 
@@ -174,6 +183,7 @@ If an unfinished download from a different link has the same name, okmp4 stops i
 | `<name>.okmp4.part` | Data of a file, at full size from the start, or the output of ffmpeg. Locked while in use |
 | `<name>.okmp4.track1`, `.track2` | Picture and sound of a stream until they are joined |
 | `<name>.okmp4.json` | What is missing and how to recognize the remote content. The URL is stored without credentials or query |
+| `<name>.okmp4.<key>/` | Partial files of a download delegated to yt-dlp |
 | `<name>` | Appears only when complete |
 
 ## Known limits
@@ -183,6 +193,7 @@ If an unfinished download from a different link has the same name, okmp4 stops i
 - Live streams, DASH with several periods and HLS that changes initialization data midway are rejected. The last two are common in videos with inserted ads.
 - Subtitles are ignored.
 - The copy of yt-dlp does not update itself yet, and needs glibc.
-- okmp4 does not yet hand a download to yt-dlp when the site refuses its own.
+- A delegated download shows the progress of each file separately.
+- Only videos found through yt-dlp are delegated, not direct links, streams or pages read by okmp4.
 - Streams need up to twice the size of the video on disk while joining.
 - `SIGTERM` does not save first, so up to about 5 seconds of progress can be lost.

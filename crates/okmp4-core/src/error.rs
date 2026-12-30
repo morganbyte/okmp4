@@ -25,6 +25,9 @@ pub enum Error {
     /// yt-dlp knows the site but could not read it.
     #[error("yt-dlp could not read this site: {0}")]
     Extraction(String),
+    /// The site refused the download, and yt-dlp could not do it either.
+    #[error("the site refused the download, and yt-dlp could not do it either: {0}")]
+    Downloader(String),
     /// The video is encrypted with DRM.
     #[error("this video is protected with DRM, which okmp4 does not support")]
     Drm,
