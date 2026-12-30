@@ -2,6 +2,12 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+### Added
+
+- Attach static Linux binaries for x86_64 and aarch64 to each release
+
 ## 0.3.0 (2026-12-30)
 
 ### Added
