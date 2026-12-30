@@ -150,7 +150,10 @@ fn exit_code(error: &Error) -> u8 {
         Error::Status { .. } | Error::Network(_) | Error::Changed | Error::Downloader(_) => 3,
         Error::Unsupported(_) | Error::Extraction(_) => 4,
         Error::Drm => 5,
-        Error::MissingProgram(_) | Error::BadChecksum(_) | Error::BadSignature(_) => 6,
+        Error::MissingProgram(_)
+        | Error::BadChecksum(_)
+        | Error::BadSignature(_)
+        | Error::BrokenProgram(_) => 6,
         Error::Cancelled => 130,
         _ => 1,
     }
@@ -175,6 +178,9 @@ fn hint(error: &Error) -> Option<&'static str> {
         }
         Error::BadChecksum(_) => {
             "Try again. If it keeps failing, install that program with your package manager."
+        }
+        Error::BrokenProgram(_) => {
+            "The installed copy was kept. Install a newer one with your package manager."
         }
         Error::Extraction(_) => {
             "The site may have changed. If you use a yt-dlp of your own, try updating it."

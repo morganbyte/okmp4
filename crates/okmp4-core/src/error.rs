@@ -40,6 +40,9 @@ pub enum Error {
     /// A new release is not signed by who it should be. It was not installed.
     #[error("the new {0} is not signed by its authors, so it was discarded")]
     BadSignature(&'static str),
+    /// A new release does not run on this system. It was not installed.
+    #[error("the new {0} does not run here, so it was discarded")]
+    BrokenProgram(&'static str),
     /// ffmpeg could not produce the final file.
     #[error("ffmpeg could not join the video: {0}")]
     Joining(String),

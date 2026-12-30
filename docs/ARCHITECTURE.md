@@ -163,7 +163,7 @@ Sites change, so when yt-dlp fails to read one, okmp4 looks for a newer release 
 2. The program matches its checksum in that list.
 3. It reports a newer version than the one installed, since old releases are signed too.
 
-If there is no newer release, or it cannot be installed, the original error is reported, along with why the update failed. When the signed checksum matches the installed copy, nothing is downloaded. See [decision 0011](adr/0011-signed-ytdlp-updates.md).
+A release that does not run here counts as one that cannot be installed. If there is no newer release, or it cannot be installed, the original error is reported, along with why the update failed. When the signed checksum matches the installed copy, nothing is downloaded. See [decision 0011](adr/0011-signed-ytdlp-updates.md).
 
 `okmp4 update` does the same on request, installing the fixed version first if there is no copy, and reports any failure as an error. ffmpeg and Deno only change with okmp4. `okmp4 doctor` runs each program to ask for its version, and downloads nothing. It exits with 6 if one does not run, or is missing and cannot be downloaded.
 

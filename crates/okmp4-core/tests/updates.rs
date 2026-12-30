@@ -155,3 +155,16 @@ async fn update_says_why_it_failed() {
     let result = update(&options, &CancellationToken::new(), |_| {}).await;
     assert!(matches!(result, Err(Error::BadSignature(_))), "{result:?}");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn discards_a_release_that_does_not_run() {
+    let (dir, server) = setup("broken").await;
+    let mut options = options(dir.path(), &server);
+    options.site_extractor = SiteExtractor::Managed(Releases {
+        url: server.url("/"),
+        key: include_str!("releases/broken/key.asc").into(),
+    });
+    let result = update(&options, &CancellationToken::new(), |_| {}).await;
+    assert!(matches!(result, Err(Error::BrokenProgram(_))), "{result:?}");
+    assert_eq!(installed(dir.path()), ["yt-dlp-2026.12.12"]);
+}

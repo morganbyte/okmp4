@@ -2,6 +2,7 @@
 //! is only installed if the yt-dlp project signed it. See docs/adr/0011.
 
 use std::fs;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
@@ -10,6 +11,7 @@ use pgp::composed::{Deserializable, DetachedSignature, SignedPublicKey};
 use reqwest::Url;
 use sha2::{Digest, Sha256};
 use tokio::process::Command;
+use tokio::time::{sleep, timeout};
 
 use crate::deps::{Version, version_of, write_executable};
 use crate::failure::Failure;
@@ -74,13 +76,26 @@ fn signed_checksum<'a>(
 
 /// Runs a verified program to learn its version.
 async fn version_run(program: &Path) -> Option<Version> {
-    let run = Command::new(program)
-        .arg("--version")
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .kill_on_drop(true)
-        .output();
-    let output = tokio::time::timeout(Duration::from_secs(60), run).await;
+    let run = async {
+        let mut command = Command::new(program);
+        command
+            .arg("--version")
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .kill_on_drop(true);
+        // A program that was just written cannot run while another process,
+        // started meanwhile, still holds it open for writing.
+        for _ in 0..50 {
+            match command.output().await {
+                Err(e) if e.kind() == ErrorKind::ExecutableFileBusy => {
+                    sleep(Duration::from_millis(20)).await;
+                }
+                output => return output,
+            }
+        }
+        command.output().await
+    };
+    let output = timeout(Duration::from_secs(60), run).await;
     let output = output.ok()?.ok().filter(|o| o.status.success())?;
     Version::parse(String::from_utf8_lossy(&output.stdout).trim())
 }
@@ -139,10 +154,14 @@ impl<F: Fn(Event)> Job<'_, F> {
         let dir = current.parent().expect("programs live in a directory");
         let tmp = dir.join(format!("yt-dlp-new{}", std::process::id()));
         write_executable(&data, &tmp).map_err(Error::io(&tmp))?;
+        let reported = version_run(&tmp).await;
         // An old release is also signed, so being signed is not enough.
-        let Some(newer) = version_run(&tmp).await.filter(|v| *v > version) else {
+        let Some(newer) = reported.clone().filter(|v| *v > version) else {
             let _ = fs::remove_file(&tmp);
-            return Ok(None);
+            return match reported {
+                Some(_) => Ok(None),
+                None => Err(Error::BrokenProgram("yt-dlp").into()),
+            };
         };
         let path = dir.join(format!("yt-dlp-{newer}"));
         fs::rename(&tmp, &path).map_err(Error::io(&path))?;
