@@ -233,3 +233,26 @@ async fn a_delegated_download_of_only_sound_drops_the_picture() {
     assert_eq!(name, "Locked.m4a");
     assert!(size < fs::metadata(&whole).unwrap().len());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_browser_session_is_given_to_yt_dlp() {
+    // The page has a video of its own, which must not be taken instead.
+    let (dir, server) = setup("<video src=preview.mp4></video>").await;
+    let any = format!(
+        "case \"$*\" in *'--cookies-from-browser firefox'*) ;; *) exit 1;; esac\n{}",
+        answer(&server)
+    );
+    let mut options = options(dir.path(), UNSUPPORTED, &any);
+    options.cookies_from_browser = Some("firefox".into());
+    assert_eq!(run(&options, &server).await.unwrap().1, 3_000_000);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_browser_that_cannot_be_read_is_an_error() {
+    let (dir, server) = setup("<video src=preview.mp4></video>").await;
+    let broken = "echo 'ERROR: could not find firefox cookies database' >&2; exit 1";
+    let mut options = options(dir.path(), broken, broken);
+    options.cookies_from_browser = Some("firefox".into());
+    let error = run(&options, &server).await.unwrap_err();
+    assert!(error.to_string().contains("cookies database"), "{error}");
+}

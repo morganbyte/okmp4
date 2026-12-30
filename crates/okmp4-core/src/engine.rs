@@ -36,7 +36,7 @@ impl<F: Fn(Event)> Job<'_, F> {
         let mut backoff = Backoff::new(self.options);
         loop {
             (self.on_event)(Event::Started {
-                path: files.target.clone(),
+                path: files.shown.clone(),
                 total: remote.total,
                 resumed: 0,
                 ranges: false,
@@ -153,7 +153,7 @@ impl<F: Fn(Event)> Job<'_, F> {
         self.prepare(&mut state, total, files, &part)?;
         let plan = Plan::resume(total, &state.missing);
         (self.on_event)(Event::Started {
-            path: files.target.clone(),
+            path: files.shown.clone(),
             total: Some(total),
             resumed: plan.downloaded(),
             ranges: true,

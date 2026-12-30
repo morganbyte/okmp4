@@ -31,7 +31,11 @@ What do you want to download? (arrows and Enter, Esc to cancel):
   Audio only
 ```
 
-To skip the question, use `--best`, `--max 1080p` or `--compat`. Scripts are never asked: they get the best quality. See the [command reference](docs/cli.md).
+To skip the question, use `--best`, `--max 1080p`, `--compat` or `--audio`. Scripts are never asked: they get the best quality. See the [command reference](docs/cli.md).
+
+`--audio` saves only the sound, without re-encoding it: an M4A, or an MKA. From a direct link, the whole file is downloaded first.
+
+Some videos need you to log in. `--cookies-from-browser firefox` uses the session you already have in that browser. It only applies to web pages, which are then read by yt-dlp, and the cookies are never saved.
 
 okmp4 uses other programs when a link needs them:
 
@@ -45,7 +49,7 @@ If you have them, okmp4 uses yours. If not, it downloads a copy for itself (abou
 
 Some pages do not work:
 
-- Pages that require logging in or that block automatic visits.
+- Pages that block automatic visits, or that require logging in unless you use `--cookies-from-browser`.
 - Sites unknown to yt-dlp that only reveal the video by running scripts.
 - Playlists: one link is one video.
 - Live streams and content protected with DRM, which are out of scope.

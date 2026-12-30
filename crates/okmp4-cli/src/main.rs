@@ -51,8 +51,9 @@ async fn main() -> ExitCode {
         preferences: Preferences {
             max: args.max,
             compat: args.compat,
-            audio_only: false,
+            audio_only: args.audio,
         },
+        cookies_from_browser: args.cookies_from_browser,
         auto_install: !args.no_auto_install,
         ..Options::default()
     };
@@ -79,7 +80,7 @@ async fn main() -> ExitCode {
     }
 
     if !args.best && !args.quiet && menu::is_possible() {
-        let automatic = args.compat || args.max.is_some();
+        let automatic = args.audio || args.compat || args.max.is_some();
         // This takes a few requests more, but small ones.
         let mut listing = match look_up(&link, &options, &cancel, |event| ui.handle(event)).await {
             Ok(listing) => listing,
@@ -169,7 +170,7 @@ fn hint(error: &Error) -> Option<&'static str> {
             "Try again. If it keeps failing, install that program with your package manager."
         }
         Error::Extraction(_) => {
-            "The site may have changed. If yt-dlp is installed in your system, try updating it."
+            "The site may have changed. If you use a yt-dlp of your own, try updating it."
         }
         Error::Downloader(_) => {
             "Run the same command to try again. What yt-dlp downloaded is kept."

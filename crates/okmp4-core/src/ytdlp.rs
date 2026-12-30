@@ -352,6 +352,7 @@ impl<F: Fn(Event)> Job<'_, F> {
         if known_only {
             args.extend(["--use-extractors", "default,-generic"].map(OsString::from));
         }
+        args.extend(self.session_arguments());
         args.extend(self.runtime_arguments().await?);
         // Nothing after this is read as an option.
         args.extend(["--", self.link.url.as_str()].map(OsString::from));
@@ -378,6 +379,13 @@ impl<F: Fn(Event)> Job<'_, F> {
             }),
             SiteExtractor::Managed(_) => Some(self.own_ytdlp().await?),
         })
+    }
+
+    pub fn session_arguments(&self) -> Vec<OsString> {
+        let browser = self.options.cookies_from_browser.iter();
+        browser
+            .flat_map(|b| ["--cookies-from-browser".into(), b.into()])
+            .collect()
     }
 
     /// YouTube needs to run its scripts.

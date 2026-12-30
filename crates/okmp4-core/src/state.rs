@@ -108,6 +108,8 @@ pub(crate) struct Files {
     pub target: PathBuf,
     pub part: PathBuf,
     state: PathBuf,
+    /// What to call the download when telling about it.
+    pub shown: PathBuf,
 }
 
 impl Files {
@@ -120,7 +122,19 @@ impl Files {
         Self {
             part: with(".okmp4.part"),
             state: with(".okmp4.json"),
+            shown: target.clone(),
             target,
+        }
+    }
+
+    /// The video that is downloaded to take the sound out of it, for the
+    /// download of `target`.
+    pub fn video_for(target: &Path) -> Self {
+        let mut name = target.as_os_str().to_owned();
+        name.push(".okmp4.video");
+        Self {
+            shown: target.to_owned(),
+            ..Self::new(PathBuf::from(name))
         }
     }
 

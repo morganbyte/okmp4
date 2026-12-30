@@ -41,6 +41,21 @@ pub(crate) struct Args {
     #[arg(long)]
     pub compat: bool,
 
+    /// Download only the sound, without asking
+    ///
+    /// The sound is not re-encoded: it is saved as M4A, or MKA when its format
+    /// does not belong there.
+    #[arg(short, long, conflicts_with = "max")]
+    pub audio: bool,
+
+    /// Use the session of a browser, for videos that need you to log in
+    ///
+    /// BROWSER is brave, chrome, chromium, edge, firefox, opera, safari,
+    /// vivaldi or whale, optionally followed by ":PROFILE". It applies to web
+    /// pages, which are then read by yt-dlp. The cookies are not saved.
+    #[arg(long, value_name = "BROWSER", value_parser = parse_browser)]
+    pub cookies_from_browser: Option<String>,
+
     /// Show the available formats without downloading
     #[arg(short, long)]
     pub list: bool,
@@ -78,6 +93,19 @@ fn parse_resolution(text: &str) -> Result<u32, String> {
     match digits.parse() {
         Ok(n) if n > 0 => Ok(n),
         _ => Err("expected something like 1080p, 720 or 4k".into()),
+    }
+}
+
+/// yt-dlp reads the rest: keyring, profile and container.
+fn parse_browser(text: &str) -> Result<String, String> {
+    const KNOWN: [&str; 9] = [
+        "brave", "chrome", "chromium", "edge", "firefox", "opera", "safari", "vivaldi", "whale",
+    ];
+    let name = text.split(['+', ':']).next().unwrap_or_default();
+    if KNOWN.contains(&name.to_ascii_lowercase().as_str()) {
+        Ok(text.to_owned())
+    } else {
+        Err(format!("expected one of: {}", KNOWN.join(", ")))
     }
 }
 
@@ -121,6 +149,13 @@ mod tests {
         assert_eq!(parse_resolution("720"), Ok(720));
         assert_eq!(parse_resolution("4K"), Ok(2160));
         assert!(parse_resolution("big").is_err() && parse_resolution("0").is_err());
+    }
+
+    #[test]
+    fn browsers() {
+        assert!(parse_browser("firefox").is_ok());
+        assert!(parse_browser("chromium+gnomekeyring:Profile 1").is_ok());
+        assert!(parse_browser("netscape").is_err() && parse_browser("").is_err());
     }
 
     /// Run with `OKMP4_UPDATE_DOCS=1` to regenerate the file.

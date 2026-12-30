@@ -179,6 +179,7 @@ impl<F: Fn(Event)> Job<'_, F> {
                 args.extend(["--merge-output-format", extension].map(OsString::from));
             }
         }
+        args.extend(self.session_arguments());
         args.extend(self.runtime_arguments().await?);
         args.extend(["--", self.link.url.as_str()].map(OsString::from));
         self.run_downloader(&program, args).await?;

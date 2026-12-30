@@ -29,7 +29,7 @@ Cada hito termina en algo usable y no se pasa al siguiente sin cumplir su criter
 - [x] Páginas genéricas
 - [x] Delegación a yt-dlp cuando falle la descarga propia
 - [x] Actualización y reintento ante fallos de extracción
-- [ ] `--audio` y `--cookies-from-browser`
+- [x] `--audio` y `--cookies-from-browser`
 - [ ] `okmp4 doctor` y `okmp4 update`
 
 **Cierre:** en un Linux limpio, `okmp4 --src '<url>'` funciona con una lista acordada de sitios sin instalar nada a mano.

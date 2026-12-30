@@ -1,6 +1,6 @@
 //! Entry points: what the caller asks for and how each kind of link is handled.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use reqwest::header::{self, HeaderMap, HeaderValue};
@@ -11,6 +11,7 @@ use crate::delegate::refused;
 use crate::failure::{Backoff, Failure};
 use crate::format::{Format, FormatKind, Preferences, select};
 use crate::link::VideoLink;
+use crate::mux::{Container, Joining};
 use crate::name::{stream_name, title_stem};
 use crate::probe::{Link, Remote, probe};
 use crate::search::name_for;
@@ -42,6 +43,9 @@ pub struct Options {
     pub programs_dir: Option<PathBuf>,
     /// Who reads the sites that hide their videos behind code.
     pub site_extractor: SiteExtractor,
+    /// Browser whose session yt-dlp uses, in its own notation, such as
+    /// `firefox` or `chromium:Profile 1`. Its cookies are not saved.
+    pub cookies_from_browser: Option<String>,
 }
 
 impl Default for Options {
@@ -57,6 +61,7 @@ impl Default for Options {
             auto_install: true,
             programs_dir: None,
             site_extractor: SiteExtractor::default(),
+            cookies_from_browser: None,
         }
     }
 }
@@ -194,6 +199,14 @@ impl<'a, F: Fn(Event)> Job<'a, F> {
     /// knows, so that a preview is not taken for the video, and last for the
     /// pages where okmp4 finds nothing.
     async fn look_into(&self, url: &Url) -> Result<Found, Failure> {
+        // Only yt-dlp can use the session of a browser. Reading the page without
+        // it could give a preview instead of the video.
+        if self.options.cookies_from_browser.is_some() {
+            return Ok(match self.extract(false).await? {
+                Some(found) => Found::Site(found),
+                None => Found::Page(self.search(url).await?),
+            });
+        }
         let known = match self.extract(true).await {
             Ok(Some(found)) => return Ok(Found::Site(found)),
             Ok(None) => None,
@@ -390,15 +403,72 @@ impl<'a, F: Fn(Event)> Job<'a, F> {
 
     async fn file(&self, mut remote: Remote, ranges: bool) -> Result<Outcome, Failure> {
         remote.ranges &= ranges;
+        if self.options.preferences.audio_only {
+            return self.sound_of(remote).await;
+        }
         let files = Files::new(self.target(&name_for(&self.link, &remote.name))?);
         files.check_target(self.options.force)?;
         self.check_server(&files)?;
-        let part = files.open_part()?;
-        let size = match remote.total {
-            Some(total) if remote.ranges => self.parallel(&remote, total, &files, part).await?,
-            _ => self.single(&remote, &files, part).await?,
-        };
+        let size = self.transfer(&remote, &files).await?;
         files.finish(self.options.force)?;
+        Ok(Outcome {
+            path: files.target,
+            size,
+        })
+    }
+
+    /// Leaves the whole file in the partial file of `files`.
+    async fn transfer(&self, remote: &Remote, files: &Files) -> Result<u64, Failure> {
+        let part = files.open_part()?;
+        Ok(match remote.total {
+            Some(total) if remote.ranges => self.parallel(remote, total, files, part).await?,
+            _ => self.single(remote, files, part).await?,
+        })
+    }
+
+    /// Downloads a video file and keeps only its sound.
+    async fn sound_of(&self, remote: Remote) -> Result<Outcome, Failure> {
+        let name = name_for(&self.link, &remote.name);
+        let (stem, extension) = name.rsplit_once('.').unwrap_or((&name, ""));
+        // Checked first, not to download something of no use.
+        let sound = match extension.to_ascii_lowercase().as_str() {
+            "mp4" | "m4v" | "m4a" | "mov" | "3gp" | "ts" => "m4a",
+            "webm" | "mkv" => "mka",
+            _ => {
+                let reason = "the sound cannot be taken out of this kind of file";
+                return Err(Error::Unsupported(reason).into());
+            }
+        };
+        let files = Files::new(self.target(&format!("{stem}.{sound}"))?);
+        files.check_target(self.options.force)?;
+        let ffmpeg = self.ffmpeg().await?;
+
+        let video = Files::video_for(&files.target);
+        // It is complete if a previous run stopped while taking the sound out.
+        let complete =
+            std::fs::metadata(&video.target).is_ok_and(|m| Some(m.len()) == remote.total);
+        if !complete {
+            self.check_server(&video)?;
+            self.transfer(&remote, &video).await?;
+            video.finish(true)?;
+        }
+
+        let _part = files.open_part()?;
+        (self.on_event)(Event::Joining);
+        let joining = Joining {
+            container: Container::for_path(&files.target)
+                .or(Container::for_path(Path::new(sound)))
+                .unwrap_or(Container::Matroska),
+            discontinuous: false,
+            audio_only: true,
+        };
+        let tracks = std::slice::from_ref(&video.target);
+        self.mux(&ffmpeg, tracks, &files.part, joining).await?;
+        let size = std::fs::metadata(&files.part)
+            .map_err(Error::io(&files.part))?
+            .len();
+        files.finish(self.options.force)?;
+        let _ = std::fs::remove_file(&video.target);
         Ok(Outcome {
             path: files.target,
             size,

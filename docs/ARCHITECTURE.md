@@ -72,6 +72,10 @@ Network failures, cancellation, DRM and local errors are not delegated: there, r
 
 yt-dlp works in a directory of its own next to the destination, named after the video and the formats. It stays after a failure, so that the next run continues it. That run tries the download of okmp4 first.
 
+## The session of a browser
+
+With `--cookies-from-browser`, yt-dlp reads the cookies of the browser. okmp4 receives those that belong to the video, keeps them in memory and sends them only to their site. Web pages go straight to yt-dlp with every extractor, and its errors are not covered up by searching the page, since without the session the result could be a preview. See [decision 0012](adr/0012-cookies-through-ytdlp.md).
+
 ## Web pages
 
 `page` reads the HTML and collects links in this order, from most to least reliable:
@@ -158,6 +162,10 @@ Sites change, so when yt-dlp fails to read one, okmp4 looks for a newer release 
 
 If there is no newer release, or it cannot be installed, the original error is reported, along with why the update failed. When the signed checksum matches the installed copy, nothing is downloaded. See [decision 0011](adr/0011-signed-ytdlp-updates.md).
 
+## Only the sound
+
+Streams and sites usually offer the sound on its own, and only that is downloaded. A direct video file is downloaded whole, next to the destination and resumable like any other, then ffmpeg copies the sound out and the video is deleted. It becomes an M4A, or an MKA when it comes from WebM or MKV. Other containers are refused before downloading.
+
 ## Failures
 
 Retries wait 0.5 s, then double, up to 60 s. okmp4 gives up after 8 consecutive retries without receiving data. Any progress resets the count. Connections that fail together count once.
@@ -194,6 +202,7 @@ If an unfinished download from a different link has the same name, okmp4 stops i
 | `<name>.okmp4.part` | Data of a file, at full size from the start, or the output of ffmpeg. Locked while in use |
 | `<name>.okmp4.track1`, `.track2` | Picture and sound of a stream until they are joined |
 | `<name>.okmp4.json` | What is missing and how to recognize the remote content. The URL is stored without credentials or query |
+| `<name>.okmp4.video` | With `--audio`, the video that the sound is taken from |
 | `<name>.okmp4.<key>/` | Partial files of a download delegated to yt-dlp |
 | `<name>` | Appears only when complete |
 
@@ -203,6 +212,7 @@ If an unfinished download from a different link has the same name, okmp4 stops i
 - Partial downloads without range support are deleted, because they cannot be reused.
 - Live streams, DASH with several periods and HLS that changes initialization data midway are rejected. The last two are common in videos with inserted ads.
 - Subtitles are ignored.
+- Cookies of a browser do not apply to direct links or manifests.
 - The copy of yt-dlp needs glibc.
 - If the yt-dlp project changes its signing key, updates stop until a new release of okmp4.
 - A delegated download shows the progress of each file separately.

@@ -31,6 +31,16 @@ Options:
       --compat
           Prefer formats that play anywhere (H.264 and AAC), without asking
 
+  -a, --audio
+          Download only the sound, without asking
+
+          The sound is not re-encoded: it is saved as M4A, or MKA when its format does not belong there.
+
+      --cookies-from-browser <BROWSER>
+          Use the session of a browser, for videos that need you to log in
+
+          BROWSER is brave, chrome, chromium, edge, firefox, opera, safari, vivaldi or whale, optionally followed by ":PROFILE". It applies to web pages, which are then read by yt-dlp. The cookies are not saved.
+
   -l, --list
           Show the available formats without downloading
 
