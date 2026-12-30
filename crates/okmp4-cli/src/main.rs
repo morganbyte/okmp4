@@ -48,6 +48,11 @@ async fn main() -> ExitCode {
     match args.command {
         Some(Command::Doctor) => return tools::doctor().await,
         Some(Command::Update) => return tools::update(&cancel, &ui).await,
+        Some(Command::Completions { shell }) => {
+            // Closing the pipe early is not an error.
+            let _ = std::io::stdout().write_all(&args::completions(shell));
+            return ExitCode::SUCCESS;
+        }
         None => {}
     }
     let mut options = Options {

@@ -4,7 +4,8 @@
 
 use std::path::PathBuf;
 
-use clap::{Parser, Subcommand};
+use clap::{CommandFactory, Parser, Subcommand, ValueEnum, ValueHint};
+use clap_complete::Shell;
 
 /// What to do instead of downloading.
 #[derive(Debug, Clone, Copy, Subcommand)]
@@ -13,6 +14,43 @@ pub(crate) enum Command {
     Doctor,
     /// Update the copy of yt-dlp that okmp4 keeps
     Update,
+    /// Print the script that completes okmp4 commands in a shell
+    Completions {
+        /// Shell to write it for
+        shell: ShellName,
+    },
+}
+
+/// The shells that have a completion script.
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub(crate) enum ShellName {
+    Bash,
+    Zsh,
+    Fish,
+}
+
+/// The completion script for `shell`, from the same definition as the help.
+pub(crate) fn completions(shell: ShellName) -> Vec<u8> {
+    let generator = match shell {
+        ShellName::Bash => Shell::Bash,
+        ShellName::Zsh => Shell::Zsh,
+        ShellName::Fish => Shell::Fish,
+    };
+    let mut script = Vec::new();
+    clap_complete::generate(generator, &mut Args::command(), "okmp4", &mut script);
+    // The generator of fish leaves out the values of arguments without a flag.
+    if let ShellName::Fish = shell {
+        let names: Vec<String> = ShellName::value_variants()
+            .iter()
+            .filter_map(|s| Some(s.to_possible_value()?.get_name().to_owned()))
+            .collect();
+        let line = format!(
+            "complete -c okmp4 -n \"__fish_okmp4_using_subcommand completions\" -f -a \"{}\"\n",
+            names.join(" ")
+        );
+        script.extend_from_slice(line.as_bytes());
+    }
+    script
 }
 
 /// Paste a link, get the video.
@@ -30,7 +68,7 @@ pub(crate) struct Args {
     ///
     /// Without quotes, the shell gives "&" and "?" a meaning of their own and
     /// cuts or rejects the link.
-    #[arg(short, long, value_name = "URL", required = true)]
+    #[arg(short, long, value_name = "URL", required = true, value_hint = ValueHint::Url)]
     pub src: Option<String>,
 
     #[command(subcommand)]
@@ -40,7 +78,7 @@ pub(crate) struct Args {
     ///
     /// A path is a directory if it already exists as one or ends in "/".
     /// By default the video goes to the current directory with its own name.
-    #[arg(short, long, value_name = "PATH")]
+    #[arg(short, long, value_name = "PATH", value_hint = ValueHint::AnyPath)]
     pub output: Option<PathBuf>,
 
     /// Take the best quality without asking
@@ -153,8 +191,6 @@ Exit codes:
 
 #[cfg(test)]
 mod tests {
-    use clap::CommandFactory;
-
     use super::*;
 
     #[test]

@@ -73,6 +73,21 @@ It puts the latest release in `~/.local/bin`, and only if it matches the SHA-256
 
 [Releases](https://github.com/morganbyte/okmp4/releases) after 0.3.0 also have the static binaries, to download by hand.
 
+Releases after 0.3.1 can complete their options when you press Tab. Write the script for your shell once, and again after an update that adds options:
+
+```bash
+# bash, with the bash-completion package
+mkdir -p ~/.local/share/bash-completion/completions
+okmp4 completions bash > ~/.local/share/bash-completion/completions/okmp4
+
+# zsh, with fpath=(~/.zfunc $fpath) before compinit in ~/.zshrc
+mkdir -p ~/.zfunc
+okmp4 completions zsh > ~/.zfunc/_okmp4
+
+# fish
+okmp4 completions fish > ~/.config/fish/completions/okmp4.fish
+```
+
 There are no packages yet. To build it instead, with [Rust](https://rustup.rs) and a C compiler:
 
 ```bash

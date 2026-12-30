@@ -9,9 +9,10 @@ Usage: okmp4 [OPTIONS] --src <URL>
        okmp4 <COMMAND>
 
 Commands:
-  doctor  Show the programs that okmp4 uses and where they come from
-  update  Update the copy of yt-dlp that okmp4 keeps
-  help    Print this message or the help of the given subcommand(s)
+  doctor       Show the programs that okmp4 uses and where they come from
+  update       Update the copy of yt-dlp that okmp4 keeps
+  completions  Print the script that completes okmp4 commands in a shell
+  help         Print this message or the help of the given subcommand(s)
 
 Options:
   -s, --src <URL>

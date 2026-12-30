@@ -41,7 +41,7 @@ Cada hito termina en algo usable y no se pasa al siguiente sin cumplir su criter
 - [x] Script de instalación con verificación
 - [ ] Paquete AUR y publicación en crates.io
 - [ ] Pruebas en Arch, Debian/Ubuntu y Fedora
-- [ ] Autocompletado para bash, zsh y fish
+- [x] Autocompletado para bash, zsh y fish
 
 **Cierre:** se instala con un comando en las tres familias de distribuciones.
 
