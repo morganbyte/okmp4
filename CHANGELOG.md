@@ -8,6 +8,7 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 - Download videos from YouTube and other sites with yt-dlp
 - Let yt-dlp download the video when a site refuses it to okmp4
+- Update yt-dlp to signed releases when a site stops working
 
 ## 0.2.0 (2026-12-30)
 
