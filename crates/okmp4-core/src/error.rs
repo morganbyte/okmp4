@@ -37,6 +37,9 @@ pub enum Error {
     /// A downloaded program is not the expected one. It was not installed.
     #[error("the downloaded {0} does not match its checksum, so it was discarded")]
     BadChecksum(&'static str),
+    /// A new release is not signed by who it should be. It was not installed.
+    #[error("the new {0} is not signed by its authors, so it was discarded")]
+    BadSignature(&'static str),
     /// ffmpeg could not produce the final file.
     #[error("ffmpeg could not join the video: {0}")]
     Joining(String),

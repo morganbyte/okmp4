@@ -57,7 +57,7 @@ pub(crate) struct Args {
     #[arg(short, long)]
     pub force: bool,
 
-    /// Do not download ffmpeg, yt-dlp or Deno when they are needed and missing
+    /// Do not download ffmpeg, yt-dlp or Deno, nor update yt-dlp
     #[arg(long)]
     pub no_auto_install: bool,
 
@@ -88,7 +88,8 @@ Streams (HLS and DASH) need ffmpeg. If it is not installed, okmp4 downloads a
 copy for itself to ~/.local/share/okmp4 and checks that it is authentic.
 
 Web pages are read with the help of yt-dlp, and YouTube also needs Deno. Both
-are handled like ffmpeg.
+are handled like ffmpeg. When yt-dlp fails to read a site, okmp4 updates its own
+copy to the latest release signed by the yt-dlp project.
 
 The path of the finished file is printed to standard output. Everything else
 goes to standard error.
@@ -122,7 +123,7 @@ mod tests {
         assert!(parse_resolution("big").is_err() && parse_resolution("0").is_err());
     }
 
-    /// Run with `UPDATE_DOCS=1` to regenerate the file.
+    /// Run with `OKMP4_UPDATE_DOCS=1` to regenerate the file.
     #[test]
     fn reference_is_up_to_date() {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/cli.md");
@@ -136,13 +137,13 @@ mod tests {
              # Command reference\n\n```text\n{}\n```\n",
             help.join("\n")
         );
-        if std::env::var_os("UPDATE_DOCS").is_some() {
+        if std::env::var_os("OKMP4_UPDATE_DOCS").is_some() {
             std::fs::write(path, &expected).unwrap();
         }
         let actual = std::fs::read_to_string(path).unwrap_or_default();
         assert!(
             actual == expected,
-            "docs/cli.md is outdated. Run: UPDATE_DOCS=1 cargo test -p okmp4"
+            "docs/cli.md is outdated. Run: OKMP4_UPDATE_DOCS=1 cargo test -p okmp4"
         );
     }
 }

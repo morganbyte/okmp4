@@ -28,7 +28,7 @@ Cada hito termina en algo usable y no se pasa al siguiente sin cumplir su criter
 - [x] Integración con yt-dlp y Deno
 - [x] Páginas genéricas
 - [x] Delegación a yt-dlp cuando falle la descarga propia
-- [ ] Actualización y reintento ante fallos de extracción
+- [x] Actualización y reintento ante fallos de extracción
 - [ ] `--audio` y `--cookies-from-browser`
 - [ ] `okmp4 doctor` y `okmp4 update`
 

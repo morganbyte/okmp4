@@ -46,6 +46,13 @@ pub enum Event {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Notice {
+    /// A newer yt-dlp is being downloaded, to try the site again.
+    Updating,
+    /// There may be a newer yt-dlp, but it could not be installed.
+    UpdateFailed {
+        /// What went wrong.
+        reason: String,
+    },
     /// The site refused the download of okmp4, so yt-dlp does it. Progress
     /// starts again for each file that it downloads.
     Delegated {

@@ -142,7 +142,7 @@ fn exit_code(error: &Error) -> u8 {
         Error::Status { .. } | Error::Network(_) | Error::Changed | Error::Downloader(_) => 3,
         Error::Unsupported(_) | Error::Extraction(_) => 4,
         Error::Drm => 5,
-        Error::MissingProgram(_) | Error::BadChecksum(_) => 6,
+        Error::MissingProgram(_) | Error::BadChecksum(_) | Error::BadSignature(_) => 6,
         Error::Cancelled => 130,
         _ => 1,
     }
@@ -169,7 +169,7 @@ fn hint(error: &Error) -> Option<&'static str> {
             "Try again. If it keeps failing, install that program with your package manager."
         }
         Error::Extraction(_) => {
-            "The site may have changed. A newer yt-dlp in your PATH takes precedence over ours."
+            "The site may have changed. If yt-dlp is installed in your system, try updating it."
         }
         Error::Downloader(_) => {
             "Run the same command to try again. What yt-dlp downloaded is kept."

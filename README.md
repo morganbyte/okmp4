@@ -41,7 +41,7 @@ okmp4 uses other programs when a link needs them:
 | [yt-dlp](https://github.com/yt-dlp/yt-dlp) | Web pages |
 | [Deno](https://deno.com) | YouTube |
 
-If you have them, okmp4 uses yours. If not, it downloads a copy for itself (about 40 MB for yt-dlp and for Deno), verifies it and keeps it in `~/.local/share/okmp4`. Use `--no-auto-install` to prevent it. An old yt-dlp of your own may fail where a recent one works.
+If you have them, okmp4 uses yours. If not, it downloads a copy for itself (about 40 MB for yt-dlp and for Deno), verifies it and keeps it in `~/.local/share/okmp4`. Use `--no-auto-install` to prevent it. When a site changes and yt-dlp fails to read it, okmp4 updates its own copy, only to a newer release signed by the yt-dlp project, and tries again. It never updates yours: an old one may fail where a recent one works.
 
 Some pages do not work:
 

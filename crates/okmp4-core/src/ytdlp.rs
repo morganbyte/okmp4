@@ -12,9 +12,11 @@ use serde::Deserialize;
 use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::process::Command;
 
+use crate::deps::in_path;
 use crate::failure::Failure;
 use crate::format::{Format, FormatKind, Segment, Source, Track, is_audio_codec};
 use crate::job::Job;
+use crate::update::Releases;
 use crate::{Error, Event};
 
 /// Which yt-dlp answers for the sites that hide their videos behind code.
@@ -25,6 +27,8 @@ pub enum SiteExtractor {
     Auto,
     /// This program.
     Program(PathBuf),
+    /// Only our own copy, updated from these releases.
+    Managed(Releases),
     /// None: web pages are only read by okmp4.
     Off,
 }
@@ -351,7 +355,16 @@ impl<F: Fn(Event)> Job<'_, F> {
         args.extend(self.runtime_arguments().await?);
         // Nothing after this is read as an option.
         args.extend(["--", self.link.url.as_str()].map(OsString::from));
-        self.run_extractor(&program, args).await
+        match self.run_extractor(&program, args.clone()).await {
+            Err(failure @ Failure::Fatal(Error::Extraction(_))) => {
+                // The site may have changed since this yt-dlp was released.
+                match self.update_ytdlp(&program).await? {
+                    Some(newer) => self.run_extractor(&newer, args).await,
+                    None => Err(failure),
+                }
+            }
+            result => result,
+        }
     }
 
     /// `None` if yt-dlp is turned off.
@@ -359,15 +372,21 @@ impl<F: Fn(Event)> Job<'_, F> {
         Ok(match &self.options.site_extractor {
             SiteExtractor::Off => None,
             SiteExtractor::Program(path) => Some(path.clone()),
-            SiteExtractor::Auto => Some(self.ytdlp().await?),
+            SiteExtractor::Auto => Some(match in_path("yt-dlp") {
+                Some(path) => path,
+                None => self.own_ytdlp().await?,
+            }),
+            SiteExtractor::Managed(_) => Some(self.own_ytdlp().await?),
         })
     }
 
     /// YouTube needs to run its scripts.
     pub async fn runtime_arguments(&self) -> Result<Vec<OsString>, Failure> {
-        if !matches!(self.options.site_extractor, SiteExtractor::Auto)
-            || !needs_scripts(&self.link.url)
-        {
+        let given = matches!(
+            self.options.site_extractor,
+            SiteExtractor::Program(_) | SiteExtractor::Off
+        );
+        if given || !needs_scripts(&self.link.url) {
             return Ok(Vec::new());
         }
         let mut runtime = OsString::from("deno:");

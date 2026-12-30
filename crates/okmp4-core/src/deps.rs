@@ -117,7 +117,7 @@ fn is_executable(path: &Path) -> bool {
     fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
 }
 
-fn in_path(name: &str) -> Option<PathBuf> {
+pub(crate) fn in_path(name: &str) -> Option<PathBuf> {
     env::split_paths(&env::var_os("PATH")?)
         .map(|dir| dir.join(name))
         .find(|p| p.is_absolute() && is_executable(p))
@@ -128,8 +128,27 @@ impl<F: Fn(Event)> Job<'_, F> {
         self.program("ffmpeg", FFMPEG).await
     }
 
-    pub async fn ytdlp(&self) -> Result<PathBuf, Failure> {
-        self.program("yt-dlp", YTDLP).await
+    /// Our copy of yt-dlp: the newest that was installed or updated, or else
+    /// the version that comes with okmp4.
+    pub async fn own_ytdlp(&self) -> Result<PathBuf, Failure> {
+        let dir = self.programs_dir();
+        let pinned = YTDLP.and_then(|r| version_of(Path::new(r.file_name)));
+        let entries = dir.and_then(|d| fs::read_dir(d).ok());
+        let newest = entries
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|e| Some((version_of(&e.path())?, e.path())))
+            .filter(|(v, path)| Some(v) >= pinned.as_ref() && is_executable(path))
+            .max();
+        match newest {
+            Some((_, path)) => Ok(path),
+            None => self.copy("yt-dlp", YTDLP).await,
+        }
+    }
+
+    pub fn programs_dir(&self) -> Option<PathBuf> {
+        self.options.programs_dir.clone().or_else(default_dir)
     }
 
     pub async fn deno(&self) -> Result<PathBuf, Failure> {
@@ -142,13 +161,20 @@ impl<F: Fn(Event)> Job<'_, F> {
         name: &'static str,
         release: Option<Release>,
     ) -> Result<PathBuf, Failure> {
-        let missing = || Error::MissingProgram(name);
-        if let Some(path) = in_path(name) {
-            return Ok(path);
+        match in_path(name) {
+            Some(path) => Ok(path),
+            None => self.copy(name, release).await,
         }
+    }
+
+    /// Our copy of a program, downloading it if it is not there.
+    async fn copy(&self, name: &'static str, release: Option<Release>) -> Result<PathBuf, Failure> {
+        let missing = || Error::MissingProgram(name);
         let release = release.ok_or_else(missing)?;
-        let dir = self.options.programs_dir.clone().or_else(default_dir);
-        let path = dir.ok_or_else(missing)?.join(release.file_name);
+        let path = self
+            .programs_dir()
+            .ok_or_else(missing)?
+            .join(release.file_name);
         if is_executable(&path) {
             return Ok(path);
         }
@@ -174,6 +200,38 @@ impl<F: Fn(Event)> Job<'_, F> {
             .expect("unpacking does not panic")?;
         Ok(())
     }
+}
+
+/// A version of yt-dlp, which is a date: 2026.12.12.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct Version(Vec<u32>);
+
+impl Version {
+    pub fn parse(text: &str) -> Option<Self> {
+        let parts: Vec<u32> = text
+            .split('.')
+            .map(|p| p.parse().ok())
+            .collect::<Option<_>>()?;
+        (parts.len() >= 3).then_some(Self(parts))
+    }
+}
+
+impl std::fmt::Display for Version {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // Months and days have two digits.
+        let parts: Vec<String> = self.0.iter().map(|p| format!("{p:02}")).collect();
+        f.write_str(&parts.join("."))
+    }
+}
+
+/// The version of one of our copies of yt-dlp, from its name.
+pub(crate) fn version_of(path: &Path) -> Option<Version> {
+    let name = path.file_name()?.to_str()?;
+    Version::parse(name.strip_prefix("yt-dlp-")?)
+}
+
+pub(crate) fn write_executable(data: &[u8], path: &Path) -> io::Result<()> {
+    write_program(data, "", Packing::Plain, path)
 }
 
 /// Verifies the data before touching the disk, and only then installs it.

@@ -33,6 +33,7 @@ URL -> probe-+                                              +-> rename -> <name>
 | `delegate` | Has yt-dlp download what a site refuses to okmp4 |
 | `mux` | Joins tracks with ffmpeg |
 | `deps` | Finds or installs ffmpeg, yt-dlp and Deno |
+| `update` | Brings our copy of yt-dlp up to date |
 | `pacer`, `tuner`, `failure` | How many connections to use, and when to retry |
 | `state` | Partial files, locking and resuming |
 
@@ -147,6 +148,16 @@ ffmpeg copies the tracks into the final container, without re-encoding. Original
 
 For ffmpeg, yt-dlp and Deno, the one in `PATH` is preferred. Otherwise okmp4 uses its own copy, and downloads it the first time. The expected SHA-256 is part of the okmp4 source, and nothing is written to disk unless it matches. See decisions [0006](adr/0006-pinned-ffmpeg.md) and [0009](adr/0009-pinned-ytdlp-and-deno.md).
 
+### Updating yt-dlp
+
+Sites change, so when yt-dlp fails to read one, okmp4 looks for a newer release and tries once more. Only the copy of okmp4 is updated, never the one in `PATH`, and `--no-auto-install` prevents it. A new release is installed only if all of this holds:
+
+1. The list of checksums of the latest release is signed with the key of the yt-dlp project, which is part of the okmp4 source.
+2. The program matches its checksum in that list.
+3. It reports a newer version than the one installed, since old releases are signed too.
+
+If there is no newer release, or it cannot be installed, the original error is reported, along with why the update failed. When the signed checksum matches the installed copy, nothing is downloaded. See [decision 0011](adr/0011-signed-ytdlp-updates.md).
+
 ## Failures
 
 Retries wait 0.5 s, then double, up to 60 s. okmp4 gives up after 8 consecutive retries without receiving data. Any progress resets the count. Connections that fail together count once.
@@ -192,7 +203,8 @@ If an unfinished download from a different link has the same name, okmp4 stops i
 - Partial downloads without range support are deleted, because they cannot be reused.
 - Live streams, DASH with several periods and HLS that changes initialization data midway are rejected. The last two are common in videos with inserted ads.
 - Subtitles are ignored.
-- The copy of yt-dlp does not update itself yet, and needs glibc.
+- The copy of yt-dlp needs glibc.
+- If the yt-dlp project changes its signing key, updates stop until a new release of okmp4.
 - A delegated download shows the progress of each file separately.
 - Only videos found through yt-dlp are delegated, not direct links, streams or pages read by okmp4.
 - Streams need up to twice the size of the video on disk while joining.

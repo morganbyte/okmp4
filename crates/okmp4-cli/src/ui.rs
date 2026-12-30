@@ -145,6 +145,10 @@ impl Ui {
                     Notice::Restarted => {
                         "Starting over: the remote file changed or cannot be verified".to_owned()
                     }
+                    Notice::Updating => "Updating yt-dlp to try again".to_owned(),
+                    Notice::UpdateFailed { reason } => {
+                        format!("Could not update yt-dlp: {reason}")
+                    }
                     Notice::Retrying { delay, reason } => {
                         format!("{reason}; retrying in {:.1}s", delay.as_secs_f64())
                     }

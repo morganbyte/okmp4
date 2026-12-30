@@ -10,7 +10,7 @@ cargo test --workspace
 cargo test --workspace -- --include-ignored   # also the stream tests, which need ffmpeg
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all
-UPDATE_DOCS=1 cargo test -p okmp4        # regenerate docs/cli.md
+OKMP4_UPDATE_DOCS=1 cargo test -p okmp4        # regenerate docs/cli.md
 scripts/check-docs.sh main               # what CI checks about documentation
 bench/run.sh                             # needs curl and aria2c
 ```

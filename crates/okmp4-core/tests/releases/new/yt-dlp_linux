@@ -1,0 +1,6 @@
+#!/bin/sh
+[ "$1" = --version ] && { echo 2027.01.02; exit; }
+for url; do :; done
+cat <<END
+{"title":"Updated","formats":[{"url":"${url%/watch}/real.mp4","http_headers":{"Referer":"${url%watch}"}}]}
+END

@@ -42,6 +42,7 @@ mod sniff;
 mod state;
 mod stream;
 mod tuner;
+mod update;
 mod version;
 mod ytdlp;
 
@@ -51,4 +52,5 @@ pub use format::{FormatKind, Preferences};
 pub use job::{Options, Outcome, download, list};
 pub use link::VideoLink;
 pub use listing::{Listing, PageVideo, StreamFormat};
+pub use update::Releases;
 pub use ytdlp::SiteExtractor;
