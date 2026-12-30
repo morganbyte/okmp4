@@ -8,6 +8,10 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 - Attach static Linux binaries for x86_64 and aarch64 to each release
 
+### Fixed
+
+- Report a yt-dlp update that does not run, instead of saying yt-dlp is up to date
+
 ## 0.3.0 (2026-12-30)
 
 ### Added
