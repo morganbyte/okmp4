@@ -27,7 +27,7 @@ fetch() { # tool url directory
     curl) curl -sS -o "$3/v.mp4" "$2" ;;
     aria2c) "$ARIA2C" -q --no-conf -d "$3" -o v.mp4 "$2" ;;
     aria2c-x16) "$ARIA2C" -q --no-conf -x16 -s16 -k1M -d "$3" -o v.mp4 "$2" ;;
-    okmp4) "$okmp4" -q -o "$3/v.mp4" "$2" >/dev/null ;;
+    okmp4) "$okmp4" -q -o "$3/v.mp4" --src "$2" >/dev/null ;;
   esac
 }
 
