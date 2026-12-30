@@ -2,6 +2,12 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+### Added
+
+- Install with one command, which checks the SHA-256 of what it downloads
+
 ## 0.3.1 (2026-12-30)
 
 ### Added
