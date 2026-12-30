@@ -37,7 +37,7 @@ Cada hito termina en algo usable y no se pasa al siguiente sin cumplir su criter
 ## v0.4: distribución
 
 - [x] Binarios estáticos para x86_64 y aarch64
-- [ ] Workflow de release que compile y adjunte los binarios con su SHA-256 a cada tag
+- [x] Workflow de release que compile y adjunte los binarios con su SHA-256 a cada tag
 - [ ] Script de instalación con verificación
 - [ ] Paquete AUR y publicación en crates.io
 - [ ] Pruebas en Arch, Debian/Ubuntu y Fedora
