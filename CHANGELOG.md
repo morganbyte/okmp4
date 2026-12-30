@@ -2,17 +2,21 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
-## Unreleased
+## 0.2.0 (2026-12-30)
+
+### Added
+
+- Download HLS and DASH streams, with --max, --compat and --list to choose the quality
+- Choose the quality from a menu, with an audio only option
+- Find and download the videos of a web page, with a menu when there are several, their qualities grouped and previews set aside
+
+### Fixed
+
+- Resume videos from sites that change server on each visit
+
+## 0.1.0 (2026-12-29)
 
 ### Added
 
 - Download direct video links in parallel, with automatic resume
 - Take the link through --src
-- Download HLS and DASH streams, with --max, --compat and --list to choose the quality
-- Choose the quality from a menu, with an audio only option
-- Find and download the videos of a web page, with a menu when there are several
-- Group the qualities of a video in a page and set previews aside
-
-### Fixed
-
-- Resume videos from sites that change server on each visit, and search pages faster
